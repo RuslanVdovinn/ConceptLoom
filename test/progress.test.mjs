@@ -578,3 +578,74 @@ test("adds a repair allowance to review estimates for error-prone concepts", asy
   assert.ok(plan.plan[0].repairAllowance >= 5);
   assert.ok(plan.plan[0].estimatedMinutes > plan.plan[0].baseMinutes);
 });
+
+test("does not credit a supported answer as independent retrieval", async () => {
+  const root = await mkdtemp(join(tmpdir(), "loom-progress-"));
+  await saveLearningState(root, {
+    sessionId: "supported",
+    topic: "Supported",
+    goal: "Do not over-credit",
+    phase: "review",
+    nextStep: "Review",
+  });
+
+  const supportedCard = composeCheckpoint({
+    prompt: "Pick one",
+    choices: [{ key: "a", label: "A" }, { key: "b", label: "B" }],
+    expected: "a",
+    rationale: "A is expected.",
+  });
+  let state = await recordCheckpointAssessment(root, {
+    sessionId: "supported",
+    currentStep: "concept",
+    nextStep: "Confirm tomorrow",
+    securedConnection: "concept",
+    evidenceConcept: "concept",
+    supportLevel: "feedback",
+  }, assessCheckpoint({ token: supportedCard.token, selected: "a", confidence: 90 }));
+
+  assert.equal(state.evidence.concept.lastSupported, true);
+  assert.equal(state.evidence.concept.needsConfirmation, true);
+  assert.equal(state.evidence.concept.dimensions.recognition, "supported");
+  assert.equal(state.evidence.concept.masteryLevel, "unseen");
+  assert.equal(state.evidence.concept.consecutiveSuccesses, 0);
+  assert.equal(state.secured.includes("concept"), false);
+  assert.equal(state.evidence.concept.lastSuccessfulRetrieval, undefined);
+  const reviewGap = new Date(state.evidence.concept.reviewAfter).getTime() - Date.now();
+  assert.ok(reviewGap > 0 && reviewGap < 2 * 86_400_000);
+
+  const plan = await buildReviewPlan(root, { now: "2100-01-01T00:00:00.000Z" });
+  assert.equal(plan.plan[0].suggestedFormat, "free-recall");
+  assert.match(plan.plan[0].reason, /needs independent recall/);
+  assert.ok(plan.plan[0].repairAllowance >= 2);
+
+  const report = await buildProgressReport(root, { sessionId: "supported", now: "2100-01-01T00:00:00.000Z" });
+  assert.equal(report.needsConfirmation, 1);
+
+  const independentCard = composeCheckpoint({
+    prompt: "Pick one again",
+    choices: [{ key: "a", label: "A" }, { key: "b", label: "B" }],
+    expected: "a",
+    rationale: "A is expected.",
+  });
+  state = await recordCheckpointAssessment(root, {
+    sessionId: "supported",
+    currentStep: "concept",
+    nextStep: "Next",
+    securedConnection: "concept",
+    evidenceConcept: "concept",
+  }, assessCheckpoint({ token: independentCard.token, selected: "a" }));
+
+  assert.equal(state.evidence.concept.lastSupported, false);
+  assert.equal(state.evidence.concept.needsConfirmation, false);
+  assert.equal(state.evidence.concept.dimensions.recognition, "demonstrated");
+  assert.equal(state.evidence.concept.consecutiveSuccesses, 1);
+  assert.equal(state.secured.includes("concept"), true);
+
+  const supportedRecommendation = buildNextRecommendation(
+    { masteryLevel: "recognized", lastSupported: true },
+    { outcome: "accurate" },
+  );
+  assert.equal(supportedRecommendation.recommendedNext, "delayed-recall");
+  assert.equal(supportedRecommendation.closure, "provisional");
+});

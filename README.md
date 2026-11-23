@@ -26,6 +26,7 @@ It works with topics you explore from scratch and with your own books, courses, 
 - Track mastery levels instead of treating recognition as understanding.
 - Diagnose slips, gaps, retrieval failures, and misconceptions.
 - Get a deterministic next-step recommendation instead of closing on recognition.
+- Separate independent recall from correct-after-feedback; supported answers do not secure a concept.
 - Measure recognition, recall, application, and transfer separately.
 - Plan short interleaved reviews with a time budget and adaptive spacing.
 - Warn about weak checkpoint questions before showing them.

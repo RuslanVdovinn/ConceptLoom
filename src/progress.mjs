@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 const PHASES = new Set(["locate", "weave", "build", "transfer", "review", "complete"]);
 const MODES = new Set(["guided", "practice", "review", "challenge"]);
 const VIEWS = new Set(["full", "summary", "evidence"]);
+const SUPPORT_LEVELS = new Set(["none", "hint", "feedback", "solution"]);
 const CHECKPOINT_DIMENSIONS = {
   choice: "recognition",
   "free-recall": "recall",
@@ -61,6 +62,19 @@ function optionalInteger(value, label, minimum, maximum) {
   return number;
 }
 
+function supportLevelFor(input, hintLevel, hintUsed) {
+  const requested = optionalText(input.supportLevel, "supportLevel")?.toLowerCase();
+  if (requested) {
+    if (!SUPPORT_LEVELS.has(requested)) {
+      throw new Error(`supportLevel must be one of: ${[...SUPPORT_LEVELS].join(", ")}`);
+    }
+    return requested;
+  }
+  if (input.supported === true) return "feedback";
+  if ((hintLevel ?? 0) > 0 || hintUsed) return "hint";
+  return "none";
+}
+
 function misconceptionList(value) {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new Error("misconceptions must be an array");
@@ -95,6 +109,14 @@ export function deriveMastery(dimensions, transferPassed = false) {
 
 export function buildNextRecommendation(evidence, assessment = {}) {
   const masteryLevel = evidence?.masteryLevel ?? deriveMastery(evidence?.dimensions, evidence?.transferPassed === true);
+  if (assessment.outcome === "accurate" && evidence?.lastSupported === true) {
+    return {
+      masteryLevel,
+      closure: "provisional",
+      recommendedNext: "delayed-recall",
+      reason: "Correct after support; confirm independently after a delay.",
+    };
+  }
   if (assessment.outcome !== "accurate") {
     const errorKind = evidence?.lastErrorKind;
     if (errorKind === "misconception") {
@@ -378,6 +400,8 @@ export async function listDueReviews(baseDirectory, input = {}) {
           lastConfidence: evidence.lastConfidence,
           lastCalibration: evidence.lastCalibration,
           lastErrorKind: evidence.lastErrorKind,
+          lastSupportLevel: evidence.lastSupportLevel,
+          needsConfirmation: evidence.needsConfirmation === true,
           transferPassed: evidence.transferPassed === true,
         });
       }
@@ -399,10 +423,12 @@ function repairAllowance(item) {
   else if (item.lastErrorKind) minutes += 3;
   if (item.lastOutcome === "needs-repair" || item.lastOutcome === "knowledge-gap") minutes += 2;
   if (item.masteryLevel === "recognized") minutes += 2;
+  if (item.needsConfirmation) minutes += 2;
   return minutes;
 }
 
 function suggestedReviewFormat(item) {
+  if (item.needsConfirmation) return "free-recall";
   if (item.masteryLevel === "transferred") return "free-recall";
   if (item.masteryLevel === "applied") return "transfer";
   if (item.masteryLevel === "recalled") return "prediction";
@@ -421,6 +447,7 @@ function reviewPriority(item, asOf) {
   const overdueDays = Math.max(0, Math.floor((asOf.getTime() - new Date(item.reviewAfter).getTime()) / 86_400_000));
   let score = overdueDays;
   if (item.lastErrorKind === "misconception") score += 12;
+  if (item.needsConfirmation) score += 8;
   if (item.lastCalibration === "overconfident") score += 10;
   if (item.transferPassed !== true) score += 3;
   if (item.masteryLevel === "recognized") score += 2;
@@ -432,6 +459,7 @@ function reviewReason(item, asOf) {
   const reasons = [`overdue ${overdueDays}d`];
   if (item.inferred) reasons.push("date inferred");
   if (item.lastErrorKind) reasons.push(`last error: ${item.lastErrorKind}`);
+  if (item.needsConfirmation) reasons.push("needs independent recall");
   if (item.masteryLevel) reasons.push(`mastery ${item.masteryLevel}`);
   if (item.transferPassed !== true) reasons.push("transfer not passed");
   return reasons.join("; ");
@@ -503,6 +531,7 @@ export async function buildProgressReport(baseDirectory, input = {}) {
       evidenceCount: 0,
       securedCount: 0,
       unresolvedMisconceptions: 0,
+      needsConfirmation: 0,
       markdown: "No learning state found yet.",
     };
   }
@@ -511,8 +540,10 @@ export async function buildProgressReport(baseDirectory, input = {}) {
   const mastery = Object.fromEntries(MASTERY_LEVELS.map((level) => [level, 0]));
   const calibration = { "well-calibrated": 0, overconfident: 0, underconfident: 0, unknown: 0 };
   const weakDimensions = {};
+  let needsConfirmation = 0;
   for (const evidence of Object.values(state.evidence ?? {})) {
     if (!evidence) continue;
+    if (evidence.needsConfirmation === true) needsConfirmation += 1;
     const level = evidence.masteryLevel ?? deriveMastery(evidence.dimensions, evidence.transferPassed === true);
     mastery[level] = (mastery[level] ?? 0) + 1;
     if (evidence.lastCalibration && calibration[evidence.lastCalibration] !== undefined) {
@@ -543,6 +574,7 @@ export async function buildProgressReport(baseDirectory, input = {}) {
     `- Calibration: well ${calibration["well-calibrated"]}, over ${calibration.overconfident}, under ${calibration.underconfident}, unknown ${calibration.unknown}`,
     `- Weak dimensions: ${Object.keys(weakDimensions).length ? Object.entries(weakDimensions).map(([name, count]) => `${name} ${count}`).join(", ") : "none"}`,
     `- Unresolved misconceptions: ${unresolvedMisconceptions}`,
+    `- Needs independent confirmation: ${needsConfirmation}`,
   ].join("\n");
 
   return {
@@ -556,6 +588,7 @@ export async function buildProgressReport(baseDirectory, input = {}) {
     evidenceCount,
     securedCount,
     unresolvedMisconceptions,
+    needsConfirmation,
     markdown,
   };
 }
@@ -577,7 +610,9 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
   const latencyMs = optionalInteger(input.latencyMs, "latencyMs", 0, 86_400_000);
   const sourceRef = optionalText(input.sourceRef, "sourceRef") ?? assessment.sourceRef;
   const hintUsed = input.hintUsed === true || (hintLevel ?? 0) > 0;
-  const secured = assessment.outcome === "accurate"
+  const supportLevel = supportLevelFor(input, hintLevel, hintUsed);
+  const supported = supportLevel !== "none";
+  const secured = assessment.outcome === "accurate" && !supported
     ? addUnique(previous.secured ?? [], securedConnection)
     : previous.secured ?? [];
   const gaps = assessment.outcome === "knowledge-gap"
@@ -595,19 +630,25 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
     const earlier = evidence[evidenceConcept] ?? {};
     const format = assessment.format ?? "choice";
     const dimension = CHECKPOINT_DIMENSIONS[format] ?? "recognition";
-    const dimensionResult = assessment.outcome === "accurate" ? "demonstrated" : "needs-work";
-    const consecutiveSuccesses = assessment.outcome === "accurate" ? (earlier.consecutiveSuccesses ?? 0) + 1 : 0;
+    const dimensionResult = assessment.outcome !== "accurate"
+      ? "needs-work"
+      : supported ? "supported" : "demonstrated";
+    const consecutiveSuccesses = assessment.outcome !== "accurate"
+      ? 0
+      : supported ? (earlier.consecutiveSuccesses ?? 0) : (earlier.consecutiveSuccesses ?? 0) + 1;
     const earlierDimensions = Array.isArray(earlier.dimensions)
       ? Object.fromEntries(earlier.dimensions.map((name) => [name, "demonstrated"]))
       : (earlier.dimensions ?? {});
     const dimensions = { ...earlierDimensions, [dimension]: dimensionResult };
-    const transferPassed = earlier.transferPassed === true || (format === "transfer" && assessment.outcome === "accurate");
+    const transferPassed = earlier.transferPassed === true
+      || (!supported && format === "transfer" && assessment.outcome === "accurate");
     const errorCounts = { ...(earlier.errorCounts ?? {}) };
     if (errorKind) errorCounts[errorKind] = (errorCounts[errorKind] ?? 0) + 1;
     evidence[evidenceConcept] = {
       ...earlier,
       attempts: (earlier.attempts ?? 0) + 1,
-      successes: (earlier.successes ?? 0) + (assessment.outcome === "accurate" ? 1 : 0),
+      successes: (earlier.successes ?? 0) + (assessment.outcome === "accurate" && !supported ? 1 : 0),
+      supportedSuccesses: (earlier.supportedSuccesses ?? 0) + (assessment.outcome === "accurate" && supported ? 1 : 0),
       consecutiveSuccesses,
       dimensions,
       masteryLevel: deriveMastery(dimensions, transferPassed),
@@ -616,6 +657,9 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
       lastConfidence: assessment.confidence,
       lastCalibration: assessment.calibration,
       lastErrorKind: errorKind,
+      lastSupported: supported,
+      lastSupportLevel: supportLevel,
+      needsConfirmation: supported || assessment.outcome !== "accurate",
       lastHintLevel: hintLevel,
       lastLatencyMs: latencyMs,
       lastSourceRef: sourceRef,
@@ -623,14 +667,16 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
       hintUsed,
       transferPassed,
       lastAttemptAt: now,
-      lastSuccessfulRetrieval: assessment.outcome === "accurate"
+      lastSuccessfulRetrieval: assessment.outcome === "accurate" && !supported
         ? now
         : earlier.lastSuccessfulRetrieval,
-      reviewAfter: nextReviewDate(consecutiveSuccesses, assessment.outcome, {
-        hintLevel,
-        hintUsed,
-        confidence: assessment.confidence,
-      }),
+      reviewAfter: supported
+        ? addDays(now, 1).toISOString()
+        : nextReviewDate(consecutiveSuccesses, assessment.outcome, {
+          hintLevel,
+          hintUsed,
+          confidence: assessment.confidence,
+        }),
     };
   }
 
@@ -681,6 +727,8 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
       errorKind,
       sourceRef,
       hintLevel,
+      supportLevel,
+      supported,
       latencyMs,
       note: assessment.note,
       misconceptionRepair,

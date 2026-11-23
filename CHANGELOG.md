@@ -20,6 +20,8 @@ All notable changes to Concept Loom are documented here.
 - `loom_assess_checkpoint` returns a compact result by default, including `nextStep` and revision; request `includeLearningState: true` for the full state.
 - `misconceptionConcept` selects the exact concept for repair; `misconceptionRepair` reports `applied` and a warning when nothing matched.
 - `loom_review_plan` estimates include a `repairAllowance` and `baseMinutes` for fragile concepts.
+- `loom_assess_checkpoint` accepts `supportLevel` (`none`, `hint`, `feedback`, `solution`) or `supported: true`. Supported accurate answers are not added to `secured`, do not raise mastery or the success streak, set `needsConfirmation`, and schedule a one-day `delayed-recall`.
+- `loom_review_plan` prioritizes `needsConfirmation` concepts and suggests free recall; `loom_progress_report` reports how many concepts still need independent confirmation.
 - Optional `sourceRef`, `hintLevel`, and `latencyMs` on assessment; adaptive review intervals shorten after hints or low confidence and lengthen after confident accurate answers.
 - Notebook kinds for open questions, summaries, misconceptions, and sources.
 

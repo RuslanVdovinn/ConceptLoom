@@ -139,6 +139,28 @@ The assessment also returns `masteryLevel`, `closure`, `recommendedNext`, and a 
 
 `closure: "provisional"` means the connection is not finished. `closure: "mastered"` is the only state that permits moving on without a further check. `closure: "open"` means repair is required.
 
+### Supported recall after feedback
+
+If you show the answer, explain it, or give a solution, an immediate similar answer is **practice**, not independent retrieval. Pass `supportLevel`:
+
+- `"hint"` — a partial cue;
+- `"feedback"` — the answer or correction was shown;
+- `"solution"` — a full solution was shown;
+- `"none"` — no help; the only level that counts as independent.
+
+`supported: true` is shorthand for `supportLevel: "feedback"`. If `supportLevel` is omitted but `hintLevel` is greater than zero, it is treated as `"hint"`.
+
+A supported accurate answer:
+
+- is not added to `secured`;
+- does not increase `consecutiveSuccesses`, `successes`, or mastery;
+- records the dimension as `"supported"`, not `"demonstrated"`;
+- sets `needsConfirmation: true`;
+- schedules the next review for tomorrow;
+- returns `recommendedNext: "delayed-recall"`.
+
+On the next session, ask the learner to recall it without notes or feedback first. Only an independent accurate answer clears `needsConfirmation` and resumes the normal interval. Do not pass `supportLevel: "none"` just because the learner got the immediate retest right.
+
 An immediate accurate answer is provisional evidence, not permanent mastery. Name the stable concept in `evidenceConcept` so assessment records the format, confidence, hint dependence, demonstrated dimension, error diagnosis, source, and next review date.
 
 The assessment result is compact by default: it includes the outcome, recommendation, `sessionId`, `nextStep`, and revision, but not the full state. Pass `includeLearningState: true` only when the complete state is genuinely needed.
@@ -192,12 +214,13 @@ At the start of a resumed session, in `review` mode, or in a review sprint, call
 
 Use `loom_list_due_reviews` when you need the complete due list rather than a short plan. Prioritize:
 
-1. high-confidence errors and unresolved misconceptions;
-2. concepts whose transfer has not passed;
-3. concepts still at `recognized` or `recalled`;
-4. the oldest overdue items.
+1. concepts with `needsConfirmation` — they were answered with feedback and need independent recall;
+2. high-confidence errors and unresolved misconceptions;
+3. concepts whose transfer has not passed;
+4. concepts still at `recognized` or `recalled`;
+5. the oldest overdue items.
 
-Interleave topics. Blocked repetition feels smoother but produces weaker discrimination.
+For a `needsConfirmation` concept, do not open the notes or show the answer first. Use free recall without cues; only an independent accurate answer clears the flag. Interleave topics. Blocked repetition feels smoother but produces weaker discrimination.
 
 Available session modes do not replace the three phases:
 
@@ -257,6 +280,7 @@ The chat is temporary; the workspace is the durable memory.
 - Give each subject a stable, short `sessionId`.
 - Immediately after route approval, call `loom_save_learning_state` with `phase=build` and the first teaching action in `nextStep`. Only then begin teaching.
 - For a knowledge checkpoint, call `loom_assess_checkpoint` immediately after the answer and provide `sessionId`, `currentStep`, and the exact `nextStep`. Assessment and progress persistence happen in the same tool call.
+- If the learner saw the answer or a solution before the response, pass `supportLevel: "feedback"` or `"solution"` (or `supported: true`). Never report that as independent recall.
 - For every other learner response, call `loom_save_learning_state` before continuing. Also save before any pause or session end.
 - Save the complete route, secured list, gap list, and misconception list when you change them, plus the exact `nextStep`. Omitted lists are preserved; send `[]` to clear one explicitly.
 - Evidence is merged by concept key. You may send only the concepts that changed; omitted concepts, route extensions, notebook path, current step, and learner context are preserved. Treat `secured` as a compatibility summary; use `masteryLevel` and the dimensions to decide whether recognition, recall, application, and transfer have actually been demonstrated.

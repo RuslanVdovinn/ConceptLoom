@@ -92,6 +92,8 @@ The shared method lives in `shared/coaching-reference.md`. Directories under `ad
 
 `loom_assess_checkpoint` returns a compact result by default: outcome, `masteryLevel`, `closure`, `recommendedNext`, `nextStep`, and the revision, without the full state. Request the full state with `includeLearningState: true`. `loom_save_learning_state` merges `evidence` by concept name, so a caller may send only changed concepts; omitted lists, `notebookPath`, `currentStep`, and `learnerContext` are preserved. A validation error writes no file and says the state was not changed.
 
+If the learner saw the answer or a solution first, report the next answer with `supportLevel: "feedback"` or `"solution"` (or `supported: true`). It is practice with support: it is not added to `secured`, does not raise mastery or the success streak, and schedules a next-day `delayed-recall`. Only an independent answer after a delay counts.
+
 ### Checkpoints
 
 `src/checkpoints.mjs` supports choice, free-recall, prediction, debugging, and transfer checks. Any format can be closed (`choices` + `expected`) or open (`criteria`); `loom_frame_checkpoint` returns a `mode` that selects the grading path—`selected` for closed or `response` + `verdict` for open. It stores expected keys or private grading criteria behind a random token. The learner receives only the public prompt, response instructions, token, and an “I do not know yet” option—not the answer, criteria, or rationale.

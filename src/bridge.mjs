@@ -64,6 +64,8 @@ const toolCatalog = [
         evidenceConcept: { type: "string", description: "Stable concept name whose evidence record this attempt updates." },
         hintUsed: { type: "boolean", default: false },
         hintLevel: { type: "integer", minimum: 0, maximum: 3, description: "0 = none, 3 = near-full solution." },
+        supportLevel: { enum: ["none", "hint", "feedback", "solution"], description: "How much help preceded an accurate answer. Anything except none is practice, not independent retrieval." },
+        supported: { type: "boolean", default: false, description: "Shorthand for supportLevel=feedback; does not count as independent mastery." },
         latencyMs: { type: "integer", minimum: 0, description: "Optional time from prompt to answer." },
         errorKind: { enum: ["slip", "gap", "misconception", "retrieval-failure"], description: "Diagnosis for a non-accurate attempt." },
         misconception: { type: "string", description: "Wrong model the learner demonstrated." },
@@ -255,6 +257,9 @@ async function invokeTool(name, args) {
         sessionId: args.sessionId,
         nextStep: learningState.nextStep,
         revision: learningState.revision,
+        supportLevel: learningState.lastCheckpoint?.supportLevel ?? "none",
+        supported: learningState.lastCheckpoint?.supported === true,
+        needsConfirmation: evidence?.needsConfirmation === true,
       };
       if (learningState.lastCheckpoint?.misconceptionRepair) {
         result.misconceptionRepair = learningState.lastCheckpoint.misconceptionRepair;
