@@ -7,6 +7,7 @@ import {
   buildNextRecommendation,
   buildProgressReport,
   buildReviewPlan,
+  buildSessionDashboard,
   listDueReviews,
   loadLearningState,
   recordCheckpointAssessment,
@@ -577,6 +578,54 @@ test("adds a repair allowance to review estimates for error-prone concepts", asy
   assert.equal(plan.plan.length, 1);
   assert.ok(plan.plan[0].repairAllowance >= 5);
   assert.ok(plan.plan[0].estimatedMinutes > plan.plan[0].baseMinutes);
+});
+
+test("builds a route dashboard with statuses and next actions", async () => {
+  const root = await mkdtemp(join(tmpdir(), "loom-progress-"));
+  await saveLearningState(root, {
+    sessionId: "dashboard",
+    topic: "Dashboard",
+    goal: "Know where I am",
+    phase: "build",
+    route: ["inode", "descriptors", "virtual memory", "systemd"],
+    routeNodes: [
+      { id: "inode", label: "inode and links" },
+      { id: "fds", label: "descriptors" },
+      { id: "vm", label: "virtual memory" },
+      { id: "systemd", label: "systemd" },
+    ],
+    currentStep: "virtual memory",
+    nextStep: "Review descriptors tomorrow",
+    evidence: {
+      inode: {
+        masteryLevel: "transferred",
+        dimensions: { transfer: "demonstrated" },
+        transferPassed: true,
+        lastOutcome: "accurate",
+      },
+      fds: {
+        routeNode: "fds",
+        lastSupported: true,
+        lastSupportLevel: "feedback",
+        needsConfirmation: true,
+        reviewAfter: "2026-01-01T00:00:00.000Z",
+      },
+    },
+  });
+
+  const dashboard = await buildSessionDashboard(root, {
+    sessionId: "dashboard",
+    now: "2026-01-03T00:00:00.000Z",
+  });
+  const statuses = Object.fromEntries(dashboard.route.map((entry) => [entry.id, entry.status]));
+  assert.equal(statuses.inode, "mastered");
+  assert.equal(statuses.fds, "needs-confirmation");
+  assert.equal(statuses.vm, "current");
+  assert.equal(statuses.systemd, "not-started");
+  assert.equal(dashboard.needsConfirmation, 1);
+  assert.ok(dashboard.nextActions.some((action) => /Independent recall: descriptors/.test(action)));
+  assert.match(dashboard.markdown, /Session dashboard: Dashboard/);
+  assert.match(dashboard.markdown, /\| 2 \| descriptors \| needs-confirmation/);
 });
 
 test("does not credit a supported answer as independent retrieval", async () => {

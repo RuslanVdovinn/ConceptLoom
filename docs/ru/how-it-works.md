@@ -64,6 +64,7 @@ Concept Loom
 | `loom_list_due_reviews` | Найти все понятия для отложенного повторения. |
 | `loom_review_plan` | Собрать план повторения с бюджетом и резервом на ремонт. |
 | `loom_progress_report` | Показать mastery, калибровку, слабые измерения и ошибки. |
+| `loom_session_dashboard` | Показать тему, фазу, таблицу узлов маршрута, due и следующие действия. |
 | `loom_show_relation_map` | Вернуть Mermaid-блок прямо в разговор. |
 | `loom_show_text_diagram` | Вернуть моноширинную схему для терминала. |
 
@@ -72,6 +73,8 @@ Concept Loom
 `loom_assess_checkpoint` по умолчанию возвращает компактный результат: оценку, `masteryLevel`, `closure`, `recommendedNext`, `nextStep` и ревизию, без полного state. Полный state можно запросить через `includeLearningState: true`. `loom_save_learning_state` сливает `evidence` по именам понятий, поэтому можно присылать только изменённые concept'ы; опущенные списки, `notebookPath`, `currentStep` и `learnerContext` сохраняются. При ошибке валидации файл не пишется, и текст ошибки говорит, что состояние не изменено.
 
 Если ученик сначала увидел правильный ответ или решение, следующий ответ передаётся с `supportLevel: "feedback"` или `"solution"` (либо `supported: true`). Такой ответ считается практикой с поддержкой: он не попадает в `secured`, не повышает mastery и не увеличивает серию успехов, а повтор назначается на следующий день с `recommendedNext: "delayed-recall"`. Засчитывается только независимый ответ после задержки.
+
+`loom_session_dashboard` собирает стартовый и итоговый экран: тема, цель, фаза, текущий узел, сколько дней прошло с последней сессии, таблица `routeNodes` со статусами (`mastered`, `secured`, `needs-review`, `needs-confirmation`, `weak`, `current`, `not-started`), mastery, due и 3 следующих действия. Для точной таблицы сохраняйте `routeNodes` с устойчивыми `id` и передавайте `routeNode` при оценке.
 
 ## Проверочные вопросы
 

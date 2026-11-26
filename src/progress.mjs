@@ -94,6 +94,29 @@ function misconceptionList(value) {
   });
 }
 
+function routeNodeList(value) {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error("routeNodes must be an array");
+  const seen = new Set();
+  return value.map((entry, index) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error(`routeNodes[${index}] must be an object`);
+    }
+    const id = requiredText(entry.id, `routeNodes[${index}].id`);
+    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(id)) {
+      throw new Error(`routeNodes[${index}].id may contain only letters, numbers, underscores, and hyphens`);
+    }
+    if (seen.has(id)) throw new Error(`routeNodes id '${id}' is duplicated`);
+    seen.add(id);
+    return {
+      id,
+      label: requiredText(entry.label, `routeNodes[${index}].label`),
+      dependsOn: textList(entry.dependsOn, `routeNodes[${index}].dependsOn`) ?? [],
+      note: optionalText(entry.note, `routeNodes[${index}].note`),
+    };
+  });
+}
+
 function demonstrated(dimensions, name) {
   if (Array.isArray(dimensions)) return dimensions.includes(name);
   return dimensions?.[name] === "demonstrated";
@@ -319,6 +342,7 @@ export async function saveLearningState(baseDirectory, input) {
       evidence: incomingEvidence
         ? { ...(previous?.evidence ?? {}), ...incomingEvidence }
         : (previous?.evidence ?? {}),
+      routeNodes: routeNodeList(input.routeNodes) ?? previous?.routeNodes ?? [],
       routeExtensions: routeExtensionList(input.routeExtensions) ?? previous?.routeExtensions ?? [],
       currentStep: optionalText(input.currentStep, "currentStep") ?? previous?.currentStep,
       nextStep: requiredText(input.nextStep, "nextStep"),
@@ -593,6 +617,164 @@ export async function buildProgressReport(baseDirectory, input = {}) {
   };
 }
 
+function normalizeText(value) {
+  return String(value ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function routeEntry(node, state, byRoute, now) {
+  const current = normalizeText(state.currentStep).includes(normalizeText(node.label))
+    || normalizeText(state.currentStep).includes(normalizeText(node.id));
+  const match = byRoute.get(node.id);
+  if (!match) {
+    return {
+      id: node.id,
+      label: node.label,
+      dependsOn: node.dependsOn ?? [],
+      status: current ? "current" : "not-started",
+      current,
+      concept: null,
+      masteryLevel: "unseen",
+      needsConfirmation: false,
+      due: false,
+    };
+  }
+  const evidence = match.evidence;
+  const masteryLevel = evidence.masteryLevel ?? deriveMastery(evidence.dimensions, evidence.transferPassed === true);
+  const review = reviewDateForEvidence(evidence, state.updatedAt);
+  const due = review ? review.reviewAt <= now : false;
+  let status;
+  if (evidence.needsConfirmation === true) status = "needs-confirmation";
+  else if (due) status = "needs-review";
+  else if (evidence.lastOutcome === "needs-repair" || evidence.lastOutcome === "knowledge-gap") status = "weak";
+  else if (masteryLevel === "transferred") status = "mastered";
+  else if (masteryLevel === "applied" || masteryLevel === "recalled") status = "secured";
+  else if (masteryLevel === "recognized") status = "learning";
+  else status = "learning";
+  return {
+    id: node.id,
+    label: node.label,
+    dependsOn: node.dependsOn ?? [],
+    status,
+    current,
+    concept: match.concept,
+    masteryLevel,
+    needsConfirmation: evidence.needsConfirmation === true,
+    due,
+  };
+}
+
+export async function buildSessionDashboard(baseDirectory, input = {}) {
+  const report = await buildProgressReport(baseDirectory, { sessionId: input.sessionId, now: input.now });
+  if (!report.sessionId) {
+    return { sessionId: null, markdown: "No learning state found yet." };
+  }
+  const { state } = await loadLearningState(baseDirectory, { sessionId: report.sessionId });
+  const now = parseNow(input.now);
+  const byRoute = new Map();
+  for (const [concept, evidence] of Object.entries(state.evidence ?? {})) {
+    if (evidence?.routeNode) byRoute.set(evidence.routeNode, { concept, evidence });
+  }
+  for (const node of state.routeNodes ?? []) {
+    if (!byRoute.has(node.id) && state.evidence?.[node.id]) {
+      byRoute.set(node.id, { concept: node.id, evidence: state.evidence[node.id] });
+    }
+  }
+
+  const routeConfigured = Array.isArray(state.routeNodes) && state.routeNodes.length > 0;
+  const route = routeConfigured
+    ? state.routeNodes.map((node) => routeEntry(node, state, byRoute, now))
+    : (state.route ?? []).map((label, index) => ({
+      id: `route-${index + 1}`,
+      label,
+      dependsOn: [],
+      status: "unknown",
+      current: normalizeText(state.currentStep).includes(normalizeText(label)),
+      concept: null,
+      masteryLevel: undefined,
+      needsConfirmation: false,
+      due: false,
+    }));
+
+  const daysSinceUpdate = Math.max(0, Math.floor((now.getTime() - new Date(state.updatedAt).getTime()) / 86_400_000));
+  const nextActions = [];
+  const addAction = (action) => {
+    if (action && !nextActions.includes(action) && nextActions.length < 3) nextActions.push(action);
+  };
+  for (const entry of route) {
+    if (entry.needsConfirmation) addAction(`Independent recall: ${entry.label}`);
+  }
+  for (const entry of route) {
+    if (entry.status === "needs-review") addAction(`Review due: ${entry.label}`);
+  }
+  for (const entry of route) {
+    if (entry.status === "weak") addAction(`Repair: ${entry.label}`);
+  }
+  addAction(state.nextStep);
+
+  const masteryText = Object.entries(report.mastery).map(([level, count]) => `${level} ${count}`).join(", ");
+  const weakText = Object.entries(report.weakDimensions).length
+    ? Object.entries(report.weakDimensions).map(([name, count]) => `${name} ${count}`).join(", ")
+    : "none";
+  const routeLines = route.map((entry, index) => (
+    `| ${index + 1} | ${entry.label} | ${entry.status}${entry.current ? " (current)" : ""} | ${entry.masteryLevel ?? "—"} |`
+  ));
+  const actionLines = nextActions.length
+    ? nextActions.map((action, index) => `${index + 1}. ${action}`)
+    : ["No scheduled actions."];
+
+  const markdown = [
+    `# Session dashboard: ${state.topic}`,
+    "",
+    `- Goal: ${state.goal}`,
+    `- Phase: ${state.phase}${state.mode ? ` (${state.mode})` : ""}`,
+    `- Current: ${state.currentStep ?? "not set"}`,
+    `- Next: ${state.nextStep}`,
+    `- Last updated: ${state.updatedAt} (${daysSinceUpdate} day(s) ago)`,
+    `- Mastery: ${masteryText}`,
+    `- Due: ${report.dueCount}; needs confirmation: ${report.needsConfirmation}; unresolved misconceptions: ${report.unresolvedMisconceptions}`,
+    `- Weak dimensions: ${weakText}`,
+    ...(routeConfigured ? [] : ["- Route status: not configured (save routeNodes to track per-node status)"]),
+    "",
+    "## Route",
+    "| # | Node | Status | Mastery |",
+    "|---|---|---|---|",
+    ...routeLines,
+    "",
+    "## Next actions",
+    ...actionLines,
+  ].join("\n");
+
+  return {
+    sessionId: state.sessionId,
+    topic: state.topic,
+    goal: state.goal,
+    phase: state.phase,
+    mode: state.mode,
+    currentStep: state.currentStep,
+    nextStep: state.nextStep,
+    revision: state.revision,
+    updatedAt: state.updatedAt,
+    daysSinceUpdate,
+    routeConfigured,
+    route,
+    counts: {
+      route: route.length,
+      evidence: report.evidenceCount,
+      secured: report.securedCount,
+      due: report.dueCount,
+      needsConfirmation: report.needsConfirmation,
+      unresolvedMisconceptions: report.unresolvedMisconceptions,
+    },
+    mastery: report.mastery,
+    weakDimensions: report.weakDimensions,
+    dueCount: report.dueCount,
+    needsConfirmation: report.needsConfirmation,
+    unresolvedMisconceptions: report.unresolvedMisconceptions,
+    nextActions,
+    markdown,
+  };
+}
+
 function addUnique(items, value) {
   return value && !items.includes(value) ? [...items, value] : items;
 }
@@ -609,6 +791,7 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
   const hintLevel = optionalInteger(input.hintLevel, "hintLevel", 0, 3);
   const latencyMs = optionalInteger(input.latencyMs, "latencyMs", 0, 86_400_000);
   const sourceRef = optionalText(input.sourceRef, "sourceRef") ?? assessment.sourceRef;
+  const routeNode = optionalText(input.routeNode, "routeNode");
   const hintUsed = input.hintUsed === true || (hintLevel ?? 0) > 0;
   const supportLevel = supportLevelFor(input, hintLevel, hintUsed);
   const supported = supportLevel !== "none";
@@ -652,6 +835,7 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
       consecutiveSuccesses,
       dimensions,
       masteryLevel: deriveMastery(dimensions, transferPassed),
+      routeNode: routeNode ?? earlier.routeNode,
       lastFormat: format,
       lastOutcome: assessment.outcome,
       lastConfidence: assessment.confidence,
@@ -726,6 +910,7 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
       calibration: assessment.calibration,
       errorKind,
       sourceRef,
+      routeNode,
       hintLevel,
       supportLevel,
       supported,

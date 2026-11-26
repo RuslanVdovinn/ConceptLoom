@@ -72,7 +72,7 @@ The shared method lives in `shared/coaching-reference.md`. Directories under `ad
 
 ### MCP bridge
 
-`src/bridge.mjs` is a local Node.js MCP process. It communicates over standard input/output, opens no network listener, and exposes eleven tools:
+`src/bridge.mjs` is a local Node.js MCP process. It communicates over standard input/output, opens no network listener, and exposes twelve tools:
 
 | Tool | Purpose |
 |---|---|
@@ -85,6 +85,7 @@ The shared method lives in `shared/coaching-reference.md`. Directories under `ad
 | `loom_list_due_reviews` | Find every concept due for delayed retrieval. |
 | `loom_review_plan` | Build a review plan with a time and repair buffer. |
 | `loom_progress_report` | Summarize mastery, calibration, weak dimensions, and errors. |
+| `loom_session_dashboard` | Show topic, phase, route-node table, due reviews, and next actions. |
 | `loom_show_relation_map` | Return a Mermaid block for the conversation. |
 | `loom_show_text_diagram` | Return a monospace diagram for the terminal. |
 
@@ -93,6 +94,8 @@ The shared method lives in `shared/coaching-reference.md`. Directories under `ad
 `loom_assess_checkpoint` returns a compact result by default: outcome, `masteryLevel`, `closure`, `recommendedNext`, `nextStep`, and the revision, without the full state. Request the full state with `includeLearningState: true`. `loom_save_learning_state` merges `evidence` by concept name, so a caller may send only changed concepts; omitted lists, `notebookPath`, `currentStep`, and `learnerContext` are preserved. A validation error writes no file and says the state was not changed.
 
 If the learner saw the answer or a solution first, report the next answer with `supportLevel: "feedback"` or `"solution"` (or `supported: true`). It is practice with support: it is not added to `secured`, does not raise mastery or the success streak, and schedules a next-day `delayed-recall`. Only an independent answer after a delay counts.
+
+`loom_session_dashboard` builds the start and end screen: topic, goal, phase, current node, days since the last session, a `routeNodes` status table (`mastered`, `secured`, `needs-review`, `needs-confirmation`, `weak`, `current`, `not-started`), mastery, due reviews, and three next actions. Save stable `routeNodes` IDs and pass `routeNode` on assessment for accurate per-node status.
 
 ### Checkpoints
 

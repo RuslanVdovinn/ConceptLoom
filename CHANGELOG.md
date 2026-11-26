@@ -22,6 +22,8 @@ All notable changes to Concept Loom are documented here.
 - `loom_review_plan` estimates include a `repairAllowance` and `baseMinutes` for fragile concepts.
 - `loom_assess_checkpoint` accepts `supportLevel` (`none`, `hint`, `feedback`, `solution`) or `supported: true`. Supported accurate answers are not added to `secured`, do not raise mastery or the success streak, set `needsConfirmation`, and schedule a one-day `delayed-recall`.
 - `loom_review_plan` prioritizes `needsConfirmation` concepts and suggests free recall; `loom_progress_report` reports how many concepts still need independent confirmation.
+- `loom_session_dashboard` returns topic, phase, current node, days since the last session, a route-node status table, mastery, due reviews, and next actions.
+- State accepts optional `routeNodes` with stable IDs; assessment accepts `routeNode`, so the dashboard can mark nodes as mastered, secured, weak, current, or not started.
 - Optional `sourceRef`, `hintLevel`, and `latencyMs` on assessment; adaptive review intervals shorten after hints or low confidence and lengthen after confident accurate answers.
 - Notebook kinds for open questions, summaries, misconceptions, and sources.
 

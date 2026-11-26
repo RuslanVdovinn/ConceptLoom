@@ -33,6 +33,8 @@ Design the smallest directed map from what is already secure to the destination.
 
 The map is a contract: if the learner changes the destination, revise it openly.
 
+On approval, save `routeNodes` with a stable `id`, a short `label`, and optional `dependsOn`. Reuse those IDs as `routeNode` when assessing a checkpoint. This is what lets the dashboard show which node is current, secured, weak, or still untouched. Keep `route` as the human-readable list for compatibility.
+
 ### Build
 
 Move through one connection at a time.
@@ -51,9 +53,11 @@ Choose discovery questions when the learner can plausibly derive the next move. 
 
 Use these rituals consistently; they are part of the method, not optional decoration.
 
+- **Orient before the first question.** Call `loom_session_dashboard` and show its Markdown table: topic, goal, phase, current node, days since the last session, due reviews, `needsConfirmation`, route status, and next actions. Do not ask a content question until the learner knows where it sits.
 - **Start with retrieval, not review.** Give the learner three minutes to write or say everything they remember from the previous session without notes. Then check the notes together and repair only what is missing.
 - **Pretest before teaching.** Ask for a prediction or a first attempt before explaining a new connection. The attempt may be wrong.
 - **End with an exit ticket.** Ask three short questions: explain the main connection in your own words, apply it to one new case, and name what still feels fuzzy. Save the answer as the next `nextStep`.
+- **Close with the dashboard.** After the exit ticket, call `loom_session_dashboard` again and show the updated route table, mastery, needs-confirmation items, and next actions.
 - **One transfer per session.** At least once, change the surface details and ask the learner to use the same underlying dependency.
 - **Space sessions across days.** Two short sessions on consecutive days beat one long session. Do not mass the same material into one evening.
 - **Close the loop.** After an error, require a corrected attempt before moving on.
@@ -278,8 +282,8 @@ The chat is temporary; the workspace is the durable memory.
 **Save-before-continue invariant:** after every learner response, persistence is the next action. Do not explain, ask another question, or advance the route until the new resume point has been written successfully.
 
 - Give each subject a stable, short `sessionId`.
-- Immediately after route approval, call `loom_save_learning_state` with `phase=build` and the first teaching action in `nextStep`. Only then begin teaching.
-- For a knowledge checkpoint, call `loom_assess_checkpoint` immediately after the answer and provide `sessionId`, `currentStep`, and the exact `nextStep`. Assessment and progress persistence happen in the same tool call.
+- Immediately after route approval, call `loom_save_learning_state` with `phase=build`, the first teaching action in `nextStep`, and `routeNodes` with stable IDs. Only then begin teaching.
+- For a knowledge checkpoint, call `loom_assess_checkpoint` immediately after the answer and provide `sessionId`, `currentStep`, the exact `nextStep`, and the current `routeNode` id. Assessment and progress persistence happen in the same tool call.
 - If the learner saw the answer or a solution before the response, pass `supportLevel: "feedback"` or `"solution"` (or `supported: true`). Never report that as independent recall.
 - For every other learner response, call `loom_save_learning_state` before continuing. Also save before any pause or session end.
 - Save the complete route, secured list, gap list, and misconception list when you change them, plus the exact `nextStep`. Omitted lists are preserved; send `[]` to clear one explicitly.

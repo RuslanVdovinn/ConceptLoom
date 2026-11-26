@@ -27,6 +27,7 @@ It works with topics you explore from scratch and with your own books, courses, 
 - Diagnose slips, gaps, retrieval failures, and misconceptions.
 - Get a deterministic next-step recommendation instead of closing on recognition.
 - Separate independent recall from correct-after-feedback; supported answers do not secure a concept.
+- Open a session dashboard with topic, phase, route-node status, due reviews, and next actions.
 - Measure recognition, recall, application, and transfer separately.
 - Plan short interleaved reviews with a time budget and adaptive spacing.
 - Warn about weak checkpoint questions before showing them.

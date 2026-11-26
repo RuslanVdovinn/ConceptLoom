@@ -7,6 +7,7 @@ import {
   buildNextRecommendation,
   buildProgressReport,
   buildReviewPlan,
+  buildSessionDashboard,
   listDueReviews,
   loadLearningState,
   recordCheckpointAssessment,
@@ -62,6 +63,7 @@ const toolCatalog = [
         securedConnection: { type: "string", description: "Connection to mark secure only when the answer is accurate." },
         gap: { type: "string", description: "Gap to record when the learner selects __gap__." },
         evidenceConcept: { type: "string", description: "Stable concept name whose evidence record this attempt updates." },
+        routeNode: { type: "string", description: "Stable route node id for the dashboard." },
         hintUsed: { type: "boolean", default: false },
         hintLevel: { type: "integer", minimum: 0, maximum: 3, description: "0 = none, 3 = near-full solution." },
         supportLevel: { enum: ["none", "hint", "feedback", "solution"], description: "How much help preceded an accurate answer. Anything except none is practice, not independent retrieval." },
@@ -131,6 +133,20 @@ const toolCatalog = [
         mode: { enum: ["guided", "practice", "review", "challenge"], default: "guided" },
         notebookPath: { type: "string", description: "Omit to preserve the previous path." },
         route: { type: "array", items: { type: "string" }, description: "Omit to preserve the previous route; send [] to clear." },
+        routeNodes: {
+          type: "array",
+          description: "Stable route nodes for dashboard status. Omit to preserve; send [] to clear.",
+          items: {
+            type: "object",
+            required: ["id", "label"],
+            properties: {
+              id: { type: "string" },
+              label: { type: "string" },
+              dependsOn: { type: "array", items: { type: "string" } },
+              note: { type: "string" },
+            },
+          },
+        },
         secured: { type: "array", items: { type: "string" }, description: "Omit to preserve the previous list; send [] to clear." },
         gaps: { type: "array", items: { type: "string" }, description: "Omit to preserve the previous list; send [] to clear." },
         misconceptions: {
@@ -219,6 +235,17 @@ const toolCatalog = [
     },
   },
   {
+    name: "loom_session_dashboard",
+    description: "Show a session dashboard: topic, phase, current step, route nodes with status, mastery, due reviews, weak dimensions, and next actions. Use at session start and end.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sessionId: { type: "string" },
+        now: { type: "string", description: "Optional ISO timestamp for deterministic clients and tests." },
+      },
+    },
+  },
+  {
     name: "loom_show_relation_map",
     description: "Prepare a Mermaid diagram to show directly in the terminal response and optionally save in the Markdown notebook. Does not create an image file.",
     inputSchema: {
@@ -280,6 +307,7 @@ async function invokeTool(name, args) {
     case "loom_list_due_reviews": return textResult(await listDueReviews(workspace, args));
     case "loom_review_plan": return textResult(await buildReviewPlan(workspace, args));
     case "loom_progress_report": return textResult(await buildProgressReport(workspace, args));
+    case "loom_session_dashboard": return textResult(await buildSessionDashboard(workspace, args));
     case "loom_show_relation_map": return textResult(prepareMermaid(args));
     case "loom_show_text_diagram": return textResult(prepareTextDiagram(args));
     default: throw new Error(`unknown tool: ${name}`);
