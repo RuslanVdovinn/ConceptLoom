@@ -72,12 +72,13 @@ The shared method lives in `shared/coaching-reference.md`. Directories under `ad
 
 ### MCP bridge
 
-`src/bridge.mjs` is a local Node.js MCP process. It communicates over standard input/output, opens no network listener, and exposes twelve tools:
+`src/bridge.mjs` is a local Node.js MCP process. It communicates over standard input/output, opens no network listener, and exposes thirteen tools:
 
 | Tool | Purpose |
 |---|---|
 | `loom_frame_checkpoint` | Validate and shuffle a question without returning its answer. |
 | `loom_assess_checkpoint` | Grade a response, persist evidence, and return a compact recommendation. |
+| `loom_list_pending_checkpoints` | List unanswered checkpoint tokens. |
 | `loom_start_notebook` | Create or open a Markdown notebook. |
 | `loom_add_note` | Append a useful learning event. |
 | `loom_save_learning_state` | Persist the route and exact resume point; evidence merges by concept key. |
@@ -102,6 +103,8 @@ If the learner saw the answer or a solution first, report the next answer with `
 `src/checkpoints.mjs` supports choice, free-recall, prediction, debugging, and transfer checks. Any format can be closed (`choices` + `expected`) or open (`criteria`); `loom_frame_checkpoint` returns a `mode` that selects the grading path—`selected` for closed or `response` + `verdict` for open. It stores expected keys or private grading criteria behind a random token. The learner receives only the public prompt, response instructions, token, and an “I do not know yet” option—not the answer, criteria, or rationale.
 
 Results are `accurate`, `needs-repair`, or `knowledge-gap`. An optional confidence score records whether the learner was well calibrated, overconfident, or underconfident. Tokens live in memory for up to six hours, work once, and disappear when the MCP process restarts.
+
+A token is consumed only after the state is persisted. A validation error (`nextStep`, `sessionId`, and so on) leaves it active, so the call can be corrected and retried. Reusing a consumed token reports `already assessed` with its outcome; an expired token reports `expired`. Use `loom_list_pending_checkpoints` to find unanswered tokens.
 
 Evidence records a `masteryLevel` (`unseen`, `recognized`, `recalled`, `applied`, `transferred`), `errorKind`, `misconceptions`, `sourceRef`, `hintLevel`, and `latencyMs`. Choice is recognition only: secure a connection with recall and application, and call it mastered only after transfer. Review intervals shorten after a hint or low confidence and lengthen after a confident accurate answer.
 

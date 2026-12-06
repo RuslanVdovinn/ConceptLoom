@@ -38,6 +38,12 @@ All notable changes to Concept Loom are documented here.
 - Due-review discovery now falls back to `lastSuccessfulRetrieval`, `lastAttemptAt`, or the session's `updatedAt` for legacy evidence without `reviewAfter`, and marks those entries with `inferred: true`.
 - Closed checkpoints now work for `prediction`, `debugging`, and `transfer`: any format with `choices` and `expected` is graded from `selected`, while `criteria` selects the open `response` path. The public card returns `mode`.
 - `loom_assess_checkpoint` validates its arguments before consuming the token, so a malformed call no longer burns a valid checkpoint; a successful assessment still consumes it.
+- Checkpoint quality warnings no longer flag code choices that share a common arrow prefix such as `d =>`; the comparison now starts after the arrow.
+- Checkpoint tokens are consumed only after the learning state is persisted. A `nextStep`, `sessionId`, or state validation error leaves the token active for retry.
+- Reusing a consumed token reports `already assessed` with its outcome; an expired token reports `expired` instead of one ambiguous message.
+- `loom_list_pending_checkpoints` lists unanswered tokens with prompt, choices, source, and expiry.
+- `loom_session_dashboard` no longer draws a table of `unknown` route statuses when `routeNodes` are absent; it states that route status is not configured.
+- Coaching reference now recommends roughly 8–12 stable concepts per goal and one canonical `evidenceConcept` per idea.
 
 ## 1.1.0 — 2026-10-06
 

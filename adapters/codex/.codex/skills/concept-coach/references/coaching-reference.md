@@ -35,6 +35,8 @@ The map is a contract: if the learner changes the destination, revise it openly.
 
 On approval, save `routeNodes` with a stable `id`, a short `label`, and optional `dependsOn`. Reuse those IDs as `routeNode` when assessing a checkpoint. This is what lets the dashboard show which node is current, secured, weak, or still untouched. Keep `route` as the human-readable list for compatibility.
 
+Keep the route at a teachable granularity: aim for roughly 8–12 stable concepts for one goal, and split a concept only when the learner can pass one part and fail the other independently. One concept must have one canonical `evidenceConcept`; do not create near-duplicate names such as separate entries for every sub-case of the same idea.
+
 ### Build
 
 Move through one connection at a time.
@@ -292,6 +294,8 @@ The chat is temporary; the workspace is the durable memory.
 - When the learner says “continue”, “resume”, or refers to an earlier lesson, call `loom_load_learning_state` with `view: "summary"` before teaching anything. With no explicit session id, inspect the latest summary and available session list.
 - Use `view: "full"` only when the next teaching action needs the complete state, and `view: "evidence"` when diagnosing a specific concept or misconception. Do not fetch the full ledger just to read `nextStep`.
 - At resume, call `loom_review_plan` before reteaching saved material. Briefly tell the learner what was restored and continue from `nextStep`.
+- Call `loom_list_pending_checkpoints` when unsure whether a question is already open; do not create duplicate tokens for the same connection.
+- `loom_assess_checkpoint` consumes a token only after the state is persisted. A validation failure leaves it active; a used token reports its outcome and an expired token says it expired.
 - A checkpoint token is intentionally short-lived and must not be resumed. After restarting, use the saved conceptual state and create a fresh checkpoint when needed.
 
 ## Memory techniques that work

@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { composeCheckpoint, assessCheckpoint, resetCheckpointsForTests } from "../src/checkpoints.mjs";
+import {
+  composeCheckpoint,
+  assessCheckpoint,
+  consumeCheckpoint,
+  listPendingCheckpoints,
+  resetCheckpointsForTests,
+} from "../src/checkpoints.mjs";
 
 test.beforeEach(() => resetCheckpointsForTests());
 
@@ -49,7 +55,7 @@ test("checkpoint tokens can only be assessed once", () => {
     rationale: "A is expected.",
   });
   assessCheckpoint({ token: card.token, selected: "a" });
-  assert.throws(() => assessCheckpoint({ token: card.token, selected: "a" }), /unknown or expired/);
+  assert.throws(() => assessCheckpoint({ token: card.token, selected: "a" }), /already assessed/);
 });
 
 test("frames and assesses an open transfer checkpoint without leaking criteria", () => {
@@ -127,6 +133,25 @@ test("treats empty choices and expected as an open checkpoint", () => {
   }
 });
 
+test("defers token consumption, lists pending cards, and reports used tokens", () => {
+  const card = composeCheckpoint({
+    prompt: "Pick one",
+    choices: [{ key: "a", label: "A" }, { key: "b", label: "B" }],
+    expected: "a",
+    rationale: "A is expected.",
+  });
+  const result = assessCheckpoint({ token: card.token, selected: "a" }, { consume: false });
+  assert.equal(result.outcome, "accurate");
+  assert.equal(listPendingCheckpoints().length, 1);
+  assert.equal(listPendingCheckpoints()[0].prompt, "Pick one");
+  assert.equal(consumeCheckpoint(card.token, result), true);
+  assert.equal(listPendingCheckpoints().length, 0);
+  assert.throws(
+    () => assessCheckpoint({ token: card.token, selected: "a" }),
+    /already assessed \(outcome: accurate\)/,
+  );
+});
+
 test("supports an open prediction checkpoint without choices", () => {
   const card = composeCheckpoint({
     format: "prediction",
@@ -167,6 +192,22 @@ test("warns about weak choice and open-response quality", () => {
     rationale: "The mechanism matters.",
   });
   assert.ok(open.qualityWarnings.some((warning) => /vague/.test(warning)));
+});
+
+test("does not flag a shared code arrow prefix as weak choice construction", () => {
+  const card = composeCheckpoint({
+    prompt: "Which key function produces the label?",
+    choices: [
+      { key: "a", label: "d => (d.year, d.pol)" },
+      { key: "b", label: "d => `${d.year}-${d.pol}`" },
+      { key: "c", label: "d => d.year, d.pol" },
+      { key: "d", label: "d => [d.year, d.pol]" },
+    ],
+    expected: "b",
+    rationale: "Only the template literal returns the requested string.",
+    mix: false,
+  });
+  assert.equal(card.qualityWarnings.some((warning) => /start the same way/.test(warning)), false);
 });
 
 test("carries a source reference through frame and assessment", () => {

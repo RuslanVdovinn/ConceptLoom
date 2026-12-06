@@ -1,7 +1,10 @@
 import { randomBytes } from "node:crypto";
 
 const activeCards = new Map();
+const usedCards = new Map();
+const expiredCards = new Map();
 const CARD_TTL_MS = 6 * 60 * 60 * 1000;
+const TOMBSTONE_TTL_MS = 6 * 60 * 60 * 1000;
 const FORMATS = new Set(["choice", "free-recall", "prediction", "debugging", "transfer"]);
 const VERDICTS = new Set(["accurate", "needs-repair", "knowledge-gap"]);
 
@@ -23,8 +26,26 @@ function rearrange(items, random = Math.random) {
 
 function discardExpired(now = Date.now()) {
   for (const [key, card] of activeCards) {
-    if (now - card.createdAt > CARD_TTL_MS) activeCards.delete(key);
+    if (now - card.createdAt > CARD_TTL_MS) {
+      activeCards.delete(key);
+      expiredCards.set(key, { expiredAt: now });
+    }
   }
+  for (const [key, entry] of usedCards) {
+    if (now - entry.usedAt > TOMBSTONE_TTL_MS) usedCards.delete(key);
+  }
+  for (const [key, entry] of expiredCards) {
+    if (now - entry.expiredAt > TOMBSTONE_TTL_MS) expiredCards.delete(key);
+  }
+}
+
+function markUsed(token, card, result) {
+  activeCards.delete(token);
+  usedCards.set(token, {
+    usedAt: Date.now(),
+    outcome: result?.outcome,
+    format: result?.format ?? card.format,
+  });
 }
 
 function buildQualityWarnings({ prompt, choices, criteria, closed }) {
@@ -45,8 +66,13 @@ function buildQualityWarnings({ prompt, choices, criteria, closed }) {
     if (/\b(not|never|except)\b|(^|\s)не\s/i.test(prompt)) {
       warnings.push("Negative wording can make a choice question ambiguous.");
     }
-    const prefixes = labels.map((label) => label.toLowerCase().split(/\s+/).slice(0, 2).join(" "));
-    if (prefixes.length >= 2 && new Set(prefixes).size === 1) {
+    const prefixes = labels.map((label) => {
+      const text = label.trim();
+      const arrow = text.indexOf("=>");
+      const semantic = arrow >= 0 ? text.slice(arrow + 2) : text;
+      return semantic.toLowerCase().split(/\s+/).slice(0, 3).join(" ");
+    });
+    if (prefixes.length >= 2 && prefixes[0].length > 0 && new Set(prefixes).size === 1) {
       warnings.push("All choices start the same way; keep alternatives parallel but clearly different.");
     }
   } else {
@@ -165,12 +191,22 @@ export function composeCheckpoint(input, random = Math.random) {
   };
 }
 
-export function assessCheckpoint(input) {
+export function assessCheckpoint(input, options = {}) {
   discardExpired();
   const token = cleanText(input.token, "token");
   const card = activeCards.get(token);
-  if (!card) throw new Error("checkpoint token is unknown or expired");
+  if (!card) {
+    const used = usedCards.get(token);
+    if (used) {
+      throw new Error(`checkpoint token was already assessed (outcome: ${used.outcome ?? "unknown"})`);
+    }
+    if (expiredCards.has(token)) {
+      throw new Error("checkpoint token expired; create a new checkpoint");
+    }
+    throw new Error("checkpoint token is unknown; create a new checkpoint");
+  }
 
+  const consume = options.consume !== false;
   const confidence = input.confidence === undefined ? undefined : Number(input.confidence);
   if (confidence !== undefined && (!Number.isInteger(confidence) || confidence < 0 || confidence > 100)) {
     throw new Error("confidence must be an integer from 0 to 100");
@@ -183,9 +219,8 @@ export function assessCheckpoint(input) {
     if (!VERDICTS.has(verdict)) {
       throw new Error("verdict must be accurate, needs-repair, or knowledge-gap");
     }
-    activeCards.delete(token);
     const accurate = verdict === "accurate";
-    return {
+    const result = {
       mode: "open",
       format: card.format,
       outcome: verdict,
@@ -198,6 +233,8 @@ export function assessCheckpoint(input) {
       calibration: describeCalibration(accurate, confidence),
       note: typeof input.note === "string" && input.note.trim() ? input.note.trim() : undefined,
     };
+    if (consume) markUsed(token, card, result);
+    return result;
   }
 
   const submitted = Array.isArray(input.selected) ? input.selected : [input.selected];
@@ -216,9 +253,7 @@ export function assessCheckpoint(input) {
   const accurate = !admittedGap
     && selectionSet.size === card.expectedSet.size
     && [...selectionSet].every((key) => card.expectedSet.has(key));
-  activeCards.delete(token);
-
-  return {
+  const result = {
     mode: "closed",
     format: card.format,
     outcome: admittedGap ? "knowledge-gap" : accurate ? "accurate" : "needs-repair",
@@ -232,6 +267,33 @@ export function assessCheckpoint(input) {
     calibration: describeCalibration(accurate, confidence),
     note: typeof input.note === "string" && input.note.trim() ? input.note.trim() : undefined,
   };
+  if (consume) markUsed(token, card, result);
+  return result;
+}
+
+export function consumeCheckpoint(token, result) {
+  discardExpired();
+  const key = cleanText(token, "token");
+  const card = activeCards.get(key);
+  if (!card) return false;
+  markUsed(key, card, result);
+  return true;
+}
+
+export function listPendingCheckpoints() {
+  discardExpired();
+  return [...activeCards.entries()].map(([token, card]) => ({
+    token,
+    mode: card.mode,
+    format: card.format,
+    prompt: card.prompt,
+    choices: card.mode === "closed" ? card.choices : undefined,
+    multiple: card.mode === "closed" ? card.multiple : undefined,
+    sourceRef: card.sourceRef,
+    qualityWarnings: card.qualityWarnings ?? [],
+    createdAt: new Date(card.createdAt).toISOString(),
+    expiresAt: new Date(card.createdAt + CARD_TTL_MS).toISOString(),
+  }));
 }
 
 function describeCalibration(accurate, confidence) {
@@ -243,4 +305,6 @@ function describeCalibration(accurate, confidence) {
 
 export function resetCheckpointsForTests() {
   activeCards.clear();
+  usedCards.clear();
+  expiredCards.clear();
 }

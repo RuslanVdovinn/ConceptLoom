@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import readline from "node:readline";
-import { composeCheckpoint, assessCheckpoint } from "./checkpoints.mjs";
+import { composeCheckpoint, assessCheckpoint, consumeCheckpoint, listPendingCheckpoints } from "./checkpoints.mjs";
 import { beginNotebook, addNotebookEntry } from "./notebook.mjs";
 import { prepareMermaid, prepareTextDiagram } from "./diagrams.mjs";
 import {
@@ -79,6 +79,11 @@ const toolCatalog = [
         note: { type: "string" },
       },
     },
+  },
+  {
+    name: "loom_list_pending_checkpoints",
+    description: "List unanswered checkpoint tokens in this process, with prompt, mode, choices, creation and expiry times. Use before creating a duplicate question.",
+    inputSchema: { type: "object", properties: {} },
   },
   {
     name: "loom_start_notebook",
@@ -273,8 +278,9 @@ async function invokeTool(name, args) {
   switch (name) {
     case "loom_frame_checkpoint": return textResult(composeCheckpoint(args));
     case "loom_assess_checkpoint": {
-      const assessment = assessCheckpoint(args);
+      const assessment = assessCheckpoint(args, { consume: false });
       const learningState = await recordCheckpointAssessment(workspace, args, assessment);
+      consumeCheckpoint(args.token, assessment);
       const evidenceConcept = args.evidenceConcept ?? args.securedConnection ?? args.currentStep ?? learningState.currentStep;
       const evidence = evidenceConcept ? learningState.evidence?.[evidenceConcept] : undefined;
       const recommendation = buildNextRecommendation(evidence, assessment);
@@ -294,6 +300,7 @@ async function invokeTool(name, args) {
       if (args.includeLearningState === true) result.learningState = learningState;
       return textResult(result);
     }
+    case "loom_list_pending_checkpoints": return textResult({ pending: listPendingCheckpoints() });
     case "loom_start_notebook": {
       const path = await beginNotebook(workspace, args);
       return textResult({ path });

@@ -733,12 +733,17 @@ export async function buildSessionDashboard(baseDirectory, input = {}) {
     `- Mastery: ${masteryText}`,
     `- Due: ${report.dueCount}; needs confirmation: ${report.needsConfirmation}; unresolved misconceptions: ${report.unresolvedMisconceptions}`,
     `- Weak dimensions: ${weakText}`,
-    ...(routeConfigured ? [] : ["- Route status: not configured (save routeNodes to track per-node status)"]),
     "",
     "## Route",
-    "| # | Node | Status | Mastery |",
-    "|---|---|---|---|",
-    ...routeLines,
+    ...(routeConfigured
+      ? [
+        "| # | Node | Status | Mastery |",
+        "|---|---|---|---|",
+        ...routeLines,
+      ]
+      : [
+        "Route status is not configured. Save `routeNodes` with stable ids to enable per-node status.",
+      ]),
     "",
     "## Next actions",
     ...actionLines,

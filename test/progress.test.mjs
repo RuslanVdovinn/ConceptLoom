@@ -580,6 +580,23 @@ test("adds a repair allowance to review estimates for error-prone concepts", asy
   assert.ok(plan.plan[0].estimatedMinutes > plan.plan[0].baseMinutes);
 });
 
+test("does not draw a fake route table when routeNodes are not configured", async () => {
+  const root = await mkdtemp(join(tmpdir(), "loom-progress-"));
+  await saveLearningState(root, {
+    sessionId: "no-route-nodes",
+    topic: "No route nodes",
+    goal: "Avoid unknown rows",
+    phase: "build",
+    route: ["first topic", "second topic"],
+    currentStep: "first topic",
+    nextStep: "Next",
+  });
+  const dashboard = await buildSessionDashboard(root, { sessionId: "no-route-nodes" });
+  assert.equal(dashboard.routeConfigured, false);
+  assert.match(dashboard.markdown, /Route status is not configured/);
+  assert.doesNotMatch(dashboard.markdown, /\| 1 \| first topic \|/);
+});
+
 test("builds a route dashboard with statuses and next actions", async () => {
   const root = await mkdtemp(join(tmpdir(), "loom-progress-"));
   await saveLearningState(root, {
@@ -626,6 +643,30 @@ test("builds a route dashboard with statuses and next actions", async () => {
   assert.ok(dashboard.nextActions.some((action) => /Independent recall: descriptors/.test(action)));
   assert.match(dashboard.markdown, /Session dashboard: Dashboard/);
   assert.match(dashboard.markdown, /\| 2 \| descriptors \| needs-confirmation/);
+});
+
+test("leaves a checkpoint token usable when persistence validation fails", async () => {
+  const root = await mkdtemp(join(tmpdir(), "loom-progress-"));
+  await saveLearningState(root, {
+    sessionId: "retry",
+    topic: "Retry",
+    goal: "Keep the token",
+    phase: "build",
+    nextStep: "Start",
+  });
+  const card = composeCheckpoint({
+    prompt: "Pick one",
+    choices: [{ key: "a", label: "A" }, { key: "b", label: "B" }],
+    expected: "a",
+    rationale: "A is expected.",
+  });
+  const assessment = assessCheckpoint({ token: card.token, selected: "a" }, { consume: false });
+  await assert.rejects(
+    recordCheckpointAssessment(root, { sessionId: "retry", nextStep: "" }, assessment),
+    /nextStep/,
+  );
+  const retry = assessCheckpoint({ token: card.token, selected: "a" });
+  assert.equal(retry.outcome, "accurate");
 });
 
 test("does not credit a supported answer as independent retrieval", async () => {
