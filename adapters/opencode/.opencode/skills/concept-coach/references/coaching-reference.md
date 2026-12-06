@@ -35,6 +35,14 @@ The map is a contract: if the learner changes the destination, revise it openly.
 
 On approval, save `routeNodes` with a stable `id`, a short `label`, and optional `dependsOn`. Reuse those IDs as `routeNode` when assessing a checkpoint. This is what lets the dashboard show which node is current, secured, weak, or still untouched. Keep `route` as the human-readable list for compatibility.
 
+### Cross-project knowledge and long-term goals
+
+Before proposing a route for a new topic, call `loom_recall_knowledge` with its prerequisite concepts. Statuses are `secured`, `developing`, `gap`, and `needs-verification`. Never skip a prerequisite blindly: a `secured` concept older than 90 days or marked forgotten must be re-checked with a short checkpoint. If the learner says they no longer remember something, call `loom_forget_knowledge` with `action: "mark-forgotten"`; only remove it when they explicitly want it deleted.
+
+The knowledge map is shared across workspaces at `~/.concept-loom/knowledge.json`. Set `CONCEPT_LOOM_HOME` to relocate it, or `off` to disable it. The map is synced after assessment and save; if syncing returns a warning, continue the lesson and mention the warning rather than failing the session. In an old project with saved sessions, use `loom_import_knowledge` once.
+
+For a goal that spans several sessions, propose ordered milestones, wait for approval, then call `loom_save_goal`. Each focused session must save the matching `goalId` and `milestone`. When the learner says “continue” for such a goal, call `loom_next_milestone` before choosing a topic. A milestone becomes `secured` only when its linked session has independent successful evidence; never mark it secured just because time passed or because the learner saw the material.
+
 Keep the route at a teachable granularity: aim for roughly 8–12 stable concepts for one goal, and split a concept only when the learner can pass one part and fail the other independently. One concept must have one canonical `evidenceConcept`; do not create near-duplicate names such as separate entries for every sub-case of the same idea.
 
 ### Build

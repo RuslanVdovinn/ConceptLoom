@@ -72,7 +72,7 @@ The shared method lives in `shared/coaching-reference.md`. Directories under `ad
 
 ### MCP bridge
 
-`src/bridge.mjs` is a local Node.js MCP process. It communicates over standard input/output, opens no network listener, and exposes thirteen tools:
+`src/bridge.mjs` is a local Node.js MCP process. It communicates over standard input/output, opens no network listener, and exposes eighteen tools:
 
 | Tool | Purpose |
 |---|---|
@@ -84,6 +84,11 @@ The shared method lives in `shared/coaching-reference.md`. Directories under `ad
 | `loom_save_learning_state` | Persist the route and exact resume point; evidence merges by concept key. |
 | `loom_load_learning_state` | Restore a session as `summary`, `full`, or `evidence`. |
 | `loom_list_due_reviews` | Find every concept due for delayed retrieval. |
+| `loom_recall_knowledge` | Look up known concepts in the shared knowledge map. |
+| `loom_forget_knowledge` | Remove a concept or mark it forgotten. |
+| `loom_import_knowledge` | Import old sessions into the shared map. |
+| `loom_save_goal` | Save a long-term goal with milestones. |
+| `loom_next_milestone` | Choose the next milestone. |
 | `loom_review_plan` | Build a review plan with a time and repair buffer. |
 | `loom_progress_report` | Summarize mastery, calibration, weak dimensions, and errors. |
 | `loom_session_dashboard` | Show topic, phase, route-node table, due reviews, and next actions. |
@@ -97,6 +102,8 @@ The shared method lives in `shared/coaching-reference.md`. Directories under `ad
 If the learner saw the answer or a solution first, report the next answer with `supportLevel: "feedback"` or `"solution"` (or `supported: true`). It is practice with support: it is not added to `secured`, does not raise mastery or the success streak, and schedules a next-day `delayed-recall`. Only an independent answer after a delay counts.
 
 `loom_session_dashboard` builds the start and end screen: topic, goal, phase, current node, days since the last session, a `routeNodes` status table (`mastered`, `secured`, `needs-review`, `needs-confirmation`, `weak`, `current`, `not-started`), mastery, due reviews, and three next actions. Save stable `routeNodes` IDs and pass `routeNode` on assessment for accurate per-node status.
+
+`loom_recall_knowledge` looks up prerequisites in the shared `~/.concept-loom/knowledge.json`; knowledge not verified for 90 days becomes `needs-verification`. `CONCEPT_LOOM_HOME` relocates or disables the map. `loom_save_goal` and `loom_next_milestone` track a long-term goal by milestones; a milestone cannot be secured without a successful linked session.
 
 ### Checkpoints
 

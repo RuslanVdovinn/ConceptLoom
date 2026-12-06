@@ -130,3 +130,21 @@ test("DeepSeek Harness refuses to replace a different concept-loom server", asyn
   assert.equal(result.status, 1);
   assert.match(result.stderr, /different 'concept-loom'/);
 });
+
+test("Claude Code setup writes valid JSON for a Windows path", async () => {
+  const target = await temporaryTarget("concept-loom-claude-");
+  const result = runSetup(["claude-code", "--target", target]);
+  assert.equal(result.status, 0, result.stderr);
+  const config = JSON.parse(await readFile(join(target, ".mcp.json"), "utf8"));
+  assert.equal(config.mcpServers["concept-loom"].command, "node");
+  assert.equal(config.mcpServers["concept-loom"].args[0], bridgePath);
+});
+
+test("OpenCode setup writes valid JSON for a Windows path", async () => {
+  const target = await temporaryTarget("concept-loom-opencode-");
+  const result = runSetup(["opencode", "--target", target]);
+  assert.equal(result.status, 0, result.stderr);
+  const config = JSON.parse(await readFile(join(target, "opencode.json"), "utf8"));
+  assert.equal(config.mcp["concept-loom"].command[0], "node");
+  assert.equal(config.mcp["concept-loom"].command[1], bridgePath);
+});

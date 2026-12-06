@@ -9,10 +9,13 @@ import {
   buildReviewPlan,
   buildSessionDashboard,
   listDueReviews,
+  listLearningStates,
   loadLearningState,
   recordCheckpointAssessment,
   saveLearningState,
 } from "./progress.mjs";
+import { forgetKnowledge, importKnowledge, recallKnowledge, syncKnowledge } from "./knowledge.mjs";
+import { linkSessionToGoal, nextMilestone, saveGoal } from "./goals.mjs";
 
 const PROTOCOL_VERSION = "2025-06-18";
 const workspace = process.cwd();
@@ -136,6 +139,8 @@ const toolCatalog = [
         goal: { type: "string" },
         phase: { enum: ["locate", "weave", "build", "transfer", "review", "complete"] },
         mode: { enum: ["guided", "practice", "review", "challenge"], default: "guided" },
+        goalId: { type: "string", description: "Optional long-term goal id from loom_save_goal." },
+        milestone: { type: "string", description: "Optional milestone name this session works on." },
         notebookPath: { type: "string", description: "Omit to preserve the previous path." },
         route: { type: "array", items: { type: "string" }, description: "Omit to preserve the previous route; send [] to clear." },
         routeNodes: {
@@ -216,6 +221,69 @@ const toolCatalog = [
     },
   },
   {
+    name: "loom_recall_knowledge",
+    description: "Look up what the learner already knows across projects from the shared knowledge map. Call before proposing a route for a new topic. Statuses: secured, developing, gap, needs-verification.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        concepts: { type: "array", items: { type: "string" }, description: "Prerequisite concept names." },
+        now: { type: "string", description: "Optional ISO timestamp for deterministic clients and tests." },
+      },
+    },
+  },
+  {
+    name: "loom_forget_knowledge",
+    description: "Remove a concept from the shared knowledge map or mark it forgotten so it is re-verified before use.",
+    inputSchema: {
+      type: "object",
+      required: ["concept"],
+      properties: {
+        concept: { type: "string" },
+        action: { enum: ["remove", "mark-forgotten"], default: "remove" },
+      },
+    },
+  },
+  {
+    name: "loom_import_knowledge",
+    description: "One-time import of this workspace's existing sessions into the shared knowledge map. Safe to repeat.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "loom_save_goal",
+    description: "Create or update a long-term goal made of ordered milestones. A milestone can only be secured when its linked session has a successful checkpoint.",
+    inputSchema: {
+      type: "object",
+      required: ["goalId"],
+      properties: {
+        goalId: { type: "string" },
+        title: { type: "string" },
+        milestones: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["name"],
+            properties: {
+              name: { type: "string" },
+              status: { enum: ["todo", "in-progress", "secured"] },
+              sessionId: { type: "string" },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    name: "loom_next_milestone",
+    description: "Choose what to do next for a long-term goal: review an overdue secured milestone, continue the active one, or start the next. Without goalId, lists goals.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        goalId: { type: "string" },
+        now: { type: "string" },
+      },
+    },
+  },
+  {
     name: "loom_review_plan",
     description: "Build a short interleaved review plan from due concepts. Supports a time budget, a single session, and mastery-based format suggestions; prefer this over reviewing one topic in a block.",
     inputSchema: {
@@ -284,6 +352,9 @@ async function invokeTool(name, args) {
       const evidenceConcept = args.evidenceConcept ?? args.securedConnection ?? args.currentStep ?? learningState.currentStep;
       const evidence = evidenceConcept ? learningState.evidence?.[evidenceConcept] : undefined;
       const recommendation = buildNextRecommendation(evidence, assessment);
+      const knowledgeSync = await syncKnowledge(workspace, learningState, {
+        concepts: evidenceConcept ? [evidenceConcept] : undefined,
+      });
       const result = {
         ...assessment,
         ...recommendation,
@@ -293,6 +364,7 @@ async function invokeTool(name, args) {
         supportLevel: learningState.lastCheckpoint?.supportLevel ?? "none",
         supported: learningState.lastCheckpoint?.supported === true,
         needsConfirmation: evidence?.needsConfirmation === true,
+        knowledgeSync,
       };
       if (learningState.lastCheckpoint?.misconceptionRepair) {
         result.misconceptionRepair = learningState.lastCheckpoint.misconceptionRepair;
@@ -309,9 +381,23 @@ async function invokeTool(name, args) {
       const path = await addNotebookEntry(workspace, args);
       return textResult({ path });
     }
-    case "loom_save_learning_state": return textResult(await saveLearningState(workspace, args));
+    case "loom_save_learning_state": {
+      const state = await saveLearningState(workspace, args);
+      let goalWarning;
+      if (state.goalId && state.milestone) {
+        const linked = await linkSessionToGoal(workspace, state);
+        if (!linked) goalWarning = `goal '${state.goalId}' or milestone '${state.milestone}' was not found`;
+      }
+      const knowledge = await syncKnowledge(workspace, state);
+      return textResult({ ...state, ...(goalWarning ? { goalWarning } : {}), knowledge });
+    }
     case "loom_load_learning_state": return textResult(await loadLearningState(workspace, args));
     case "loom_list_due_reviews": return textResult(await listDueReviews(workspace, args));
+    case "loom_recall_knowledge": return textResult(await recallKnowledge(args));
+    case "loom_forget_knowledge": return textResult(await forgetKnowledge(args));
+    case "loom_import_knowledge": return textResult(await importKnowledge(workspace, await listLearningStates(workspace)));
+    case "loom_save_goal": return textResult(await saveGoal(workspace, args));
+    case "loom_next_milestone": return textResult(await nextMilestone(workspace, args));
     case "loom_review_plan": return textResult(await buildReviewPlan(workspace, args));
     case "loom_progress_report": return textResult(await buildProgressReport(workspace, args));
     case "loom_session_dashboard": return textResult(await buildSessionDashboard(workspace, args));

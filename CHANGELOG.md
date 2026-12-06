@@ -44,6 +44,9 @@ All notable changes to Concept Loom are documented here.
 - `loom_list_pending_checkpoints` lists unanswered tokens with prompt, choices, source, and expiry.
 - `loom_session_dashboard` no longer draws a table of `unknown` route statuses when `routeNodes` are absent; it states that route status is not configured.
 - Coaching reference now recommends roughly 8–12 stable concepts per goal and one canonical `evidenceConcept` per idea.
+- Cross-project knowledge map at `~/.concept-loom/knowledge.json` with `loom_recall_knowledge`, `loom_forget_knowledge`, and `loom_import_knowledge`. Knowledge not verified for 90 days needs re-checking; `CONCEPT_LOOM_HOME=off` disables the map.
+- Long-term goals with ordered milestones: `loom_save_goal`, `loom_next_milestone`, optional `goalId`/`milestone` in session state, and a guard that refuses to secure a milestone without successful linked evidence.
+- Windows MCP JSON templates now escape backslashes, so Claude Code and OpenCode setup produces valid JSON.
 
 ## 1.1.0 — 2026-10-06
 

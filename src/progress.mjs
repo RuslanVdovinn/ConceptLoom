@@ -244,6 +244,8 @@ function projectState(state, view, now) {
       sessionId: state.sessionId,
       topic: state.topic,
       goal: state.goal,
+      goalId: state.goalId,
+      milestone: state.milestone,
       revision: state.revision,
       updatedAt: state.updatedAt,
       evidence: state.evidence ?? {},
@@ -266,6 +268,8 @@ function projectState(state, view, now) {
     goal: state.goal,
     phase: state.phase,
     mode: state.mode,
+    goalId: state.goalId,
+    milestone: state.milestone,
     route: state.route ?? [],
     currentStep: state.currentStep,
     nextStep: state.nextStep,
@@ -328,12 +332,14 @@ export async function saveLearningState(baseDirectory, input) {
 
     const now = new Date().toISOString();
     state = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       sessionId,
       topic: requiredText(input.topic, "topic"),
       goal: requiredText(input.goal, "goal"),
       phase,
       mode,
+      goalId: optionalText(input.goalId, "goalId") ?? previous?.goalId,
+      milestone: optionalText(input.milestone, "milestone") ?? previous?.milestone,
       notebookPath: optionalText(input.notebookPath, "notebookPath") ?? previous?.notebookPath,
       route: textList(input.route, "route") ?? previous?.route ?? [],
       secured: textList(input.secured, "secured") ?? previous?.secured ?? [],
@@ -398,6 +404,16 @@ export async function loadLearningState(baseDirectory, input = {}) {
       updatedAt,
     })),
   };
+}
+
+export async function listLearningStates(baseDirectory) {
+  const { sessions } = await loadLearningState(baseDirectory);
+  const states = [];
+  for (const summary of sessions) {
+    const { state } = await loadLearningState(baseDirectory, { sessionId: summary.sessionId });
+    states.push(state);
+  }
+  return states;
 }
 
 export async function listDueReviews(baseDirectory, input = {}) {
@@ -726,6 +742,7 @@ export async function buildSessionDashboard(baseDirectory, input = {}) {
     `# Session dashboard: ${state.topic}`,
     "",
     `- Goal: ${state.goal}`,
+    ...(state.goalId ? [`- Long-term goal: ${state.goalId}${state.milestone ? ` / ${state.milestone}` : ""}`] : []),
     `- Phase: ${state.phase}${state.mode ? ` (${state.mode})` : ""}`,
     `- Current: ${state.currentStep ?? "not set"}`,
     `- Next: ${state.nextStep}`,

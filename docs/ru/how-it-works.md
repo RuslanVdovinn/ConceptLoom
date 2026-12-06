@@ -63,6 +63,11 @@ Concept Loom
 | `loom_save_learning_state` | Сохранить маршрут и точку продолжения; evidence сливается по ключам. |
 | `loom_load_learning_state` | Восстановить занятие: `summary`, `full` или `evidence`. |
 | `loom_list_due_reviews` | Найти все понятия для отложенного повторения. |
+| `loom_recall_knowledge` | Найти знакомые понятия в общей карте знаний. |
+| `loom_forget_knowledge` | Удалить понятие или пометить его как забытое. |
+| `loom_import_knowledge` | Импортировать старые сессии в общую карту. |
+| `loom_save_goal` | Сохранить долгосрочную цель с этапами. |
+| `loom_next_milestone` | Выбрать следующий этап цели. |
 | `loom_review_plan` | Собрать план повторения с бюджетом и резервом на ремонт. |
 | `loom_progress_report` | Показать mastery, калибровку, слабые измерения и ошибки. |
 | `loom_session_dashboard` | Показать тему, фазу, таблицу узлов маршрута, due и следующие действия. |
@@ -76,6 +81,8 @@ Concept Loom
 Если ученик сначала увидел правильный ответ или решение, следующий ответ передаётся с `supportLevel: "feedback"` или `"solution"` (либо `supported: true`). Такой ответ считается практикой с поддержкой: он не попадает в `secured`, не повышает mastery и не увеличивает серию успехов, а повтор назначается на следующий день с `recommendedNext: "delayed-recall"`. Засчитывается только независимый ответ после задержки.
 
 `loom_session_dashboard` собирает стартовый и итоговый экран: тема, цель, фаза, текущий узел, сколько дней прошло с последней сессии, таблица `routeNodes` со статусами (`mastered`, `secured`, `needs-review`, `needs-confirmation`, `weak`, `current`, `not-started`), mastery, due и 3 следующих действия. Для точной таблицы сохраняйте `routeNodes` с устойчивыми `id` и передавайте `routeNode` при оценке.
+
+`loom_recall_knowledge` ищет предпосылки в общей карте `~/.concept-loom/knowledge.json`; знания, не проверявшиеся 90 дней, получают `needs-verification`. `CONCEPT_LOOM_HOME` переносит карту, `off` отключает её. `loom_save_goal` и `loom_next_milestone` ведут долгосрочную цель по этапам; этап нельзя пометить `secured` без успешной связанной сессии.
 
 ## Проверочные вопросы
 

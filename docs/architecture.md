@@ -29,7 +29,9 @@ The answer and rationale never appear in the first result. A token is removed as
 
 Checkpoint cards deliberately remain ephemeral. Notebooks and learning-state files are persistent workspace artifacts. This avoids storing hidden answer material on disk while keeping the learner's useful record portable.
 
-Learning state schema version 2 adds an evidence ledger without invalidating version 1 sessions. Each stable concept accumulates attempts, successful retrievals, demonstrated dimensions, a derived mastery level, confidence calibration, hint dependence, transfer evidence, error kinds, source references, and a due date. A separate misconception ledger records wrong models and their repair. `secured` remains a compact compatibility summary rather than the sole mastery signal; coaching uses `masteryLevel` and the dimensions. Route extensions preserve prerequisites discovered during Build without rewriting the route the learner approved.
+Learning state schema version 3 keeps the version 2 evidence ledger and adds optional route nodes plus long-term goal fields. Each stable concept accumulates attempts, successful retrievals, demonstrated dimensions, a derived mastery level, confidence calibration, hint dependence, support level, transfer evidence, error kinds, source references, and a due date. A separate misconception ledger records wrong models and their repair. `secured` remains a compact compatibility summary rather than the sole mastery signal; coaching uses `masteryLevel` and the dimensions. Route extensions preserve prerequisites discovered during Build without rewriting the route the learner approved.
+
+The cross-project knowledge map is stored separately at `~/.concept-loom/knowledge.json` (or `CONCEPT_LOOM_HOME`) and is a best-effort projection of session evidence, not the source of truth. Long-term goals and milestones live under `.concept-loom/goals/`.
 
 ## Portability
 
