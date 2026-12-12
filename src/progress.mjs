@@ -117,6 +117,45 @@ function routeNodeList(value) {
   });
 }
 
+function conceptRegistry(value, previous = {}) {
+  if (value === undefined) return previous;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("concepts must be an object keyed by canonical concept id");
+  }
+  const result = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const canonical = requiredText(key, "concepts key");
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error(`concepts['${canonical}'] must be an object`);
+    }
+    const aliases = textList(entry.aliases, `concepts['${canonical}'].aliases`) ?? [];
+    result[canonical] = {
+      label: optionalText(entry.label, `concepts['${canonical}'].label`) ?? canonical,
+      aliases,
+      routeNode: optionalText(entry.routeNode, `concepts['${canonical}'].routeNode`),
+      createdAt: optionalText(entry.createdAt, `concepts['${canonical}'].createdAt`) ?? new Date().toISOString(),
+      updatedAt: optionalText(entry.updatedAt, `concepts['${canonical}'].updatedAt`) ?? new Date().toISOString(),
+    };
+  }
+  return result;
+}
+
+function normalizeConceptName(value) {
+  return String(value ?? "").normalize("NFKC").trim().toLowerCase();
+}
+
+function findConceptKey(state, name) {
+  if (typeof name !== "string" || !name.trim()) return name;
+  const registry = state?.concepts ?? {};
+  if (Object.prototype.hasOwnProperty.call(registry, name)) return name;
+  const wanted = normalizeConceptName(name);
+  for (const [key, entry] of Object.entries(registry)) {
+    if (normalizeConceptName(key) === wanted) return key;
+    if ((entry.aliases ?? []).some((alias) => normalizeConceptName(alias) === wanted)) return key;
+  }
+  return name;
+}
+
 function demonstrated(dimensions, name) {
   if (Array.isArray(dimensions)) return dimensions.includes(name);
   return dimensions?.[name] === "demonstrated";
@@ -249,6 +288,7 @@ function projectState(state, view, now) {
       revision: state.revision,
       updatedAt: state.updatedAt,
       evidence: state.evidence ?? {},
+      concepts: state.concepts ?? {},
       misconceptions: state.misconceptions ?? [],
       lastCheckpoint: state.lastCheckpoint,
     };
@@ -283,6 +323,7 @@ function projectState(state, view, now) {
       secured: (state.secured ?? []).length,
       gaps: (state.gaps ?? []).length,
       evidence: evidenceEntries.length,
+      concepts: Object.keys(state.concepts ?? {}).length,
       routeExtensions: (state.routeExtensions ?? []).length,
       unresolvedMisconceptions: (state.misconceptions ?? []).filter((entry) => entry.repaired !== true).length,
     },
@@ -305,6 +346,14 @@ function storageDirectory(baseDirectory) {
 
 function statePath(baseDirectory, sessionId) {
   return join(storageDirectory(baseDirectory), `${safeSessionId(sessionId)}.json`);
+}
+
+async function backupState(baseDirectory, sessionId, state) {
+  const directory = resolve(baseDirectory, ".concept-loom", "backups");
+  await mkdir(directory, { recursive: true });
+  const path = join(directory, `${safeSessionId(sessionId)}-${Date.now()}-merge.json`);
+  await writeFile(path, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+  return path;
 }
 
 async function readState(path) {
@@ -345,9 +394,14 @@ export async function saveLearningState(baseDirectory, input) {
       secured: textList(input.secured, "secured") ?? previous?.secured ?? [],
       gaps: textList(input.gaps, "gaps") ?? previous?.gaps ?? [],
       misconceptions: misconceptionList(input.misconceptions) ?? previous?.misconceptions ?? [],
-      evidence: incomingEvidence
-        ? { ...(previous?.evidence ?? {}), ...incomingEvidence }
-        : (previous?.evidence ?? {}),
+      evidence: input.replaceEvidence === true
+        ? (incomingEvidence ?? {})
+        : incomingEvidence
+          ? { ...(previous?.evidence ?? {}), ...incomingEvidence }
+          : (previous?.evidence ?? {}),
+      concepts: input.replaceConcepts === true
+        ? conceptRegistry(input.concepts ?? {}, {})
+        : conceptRegistry(input.concepts, previous?.concepts ?? {}),
       routeNodes: routeNodeList(input.routeNodes) ?? previous?.routeNodes ?? [],
       routeExtensions: routeExtensionList(input.routeExtensions) ?? previous?.routeExtensions ?? [],
       currentStep: optionalText(input.currentStep, "currentStep") ?? previous?.currentStep,
@@ -640,8 +694,8 @@ function normalizeText(value) {
 function routeEntry(node, state, byRoute, now) {
   const current = normalizeText(state.currentStep).includes(normalizeText(node.label))
     || normalizeText(state.currentStep).includes(normalizeText(node.id));
-  const match = byRoute.get(node.id);
-  if (!match) {
+  const matches = byRoute.get(node.id) ?? [];
+  if (matches.length === 0) {
     return {
       id: node.id,
       label: node.label,
@@ -649,33 +703,45 @@ function routeEntry(node, state, byRoute, now) {
       status: current ? "current" : "not-started",
       current,
       concept: null,
+      concepts: [],
       masteryLevel: "unseen",
       needsConfirmation: false,
       due: false,
     };
   }
-  const evidence = match.evidence;
-  const masteryLevel = evidence.masteryLevel ?? deriveMastery(evidence.dimensions, evidence.transferPassed === true);
-  const review = reviewDateForEvidence(evidence, state.updatedAt);
-  const due = review ? review.reviewAt <= now : false;
+  const entries = matches.map(({ concept, evidence }) => {
+    const masteryLevel = evidence.masteryLevel ?? deriveMastery(evidence.dimensions, evidence.transferPassed === true);
+    const review = reviewDateForEvidence(evidence, state.updatedAt);
+    const due = review ? review.reviewAt <= now : false;
+    let status;
+    if (evidence.needsConfirmation === true) status = "needs-confirmation";
+    else if (due) status = "needs-review";
+    else if (evidence.lastOutcome === "needs-repair" || evidence.lastOutcome === "knowledge-gap") status = "weak";
+    else if (masteryLevel === "transferred") status = "mastered";
+    else if (masteryLevel === "applied" || masteryLevel === "recalled") status = "secured";
+    else status = "learning";
+    return { concept, evidence, masteryLevel, status, due };
+  });
+  const statuses = new Set(entries.map((entry) => entry.status));
   let status;
-  if (evidence.needsConfirmation === true) status = "needs-confirmation";
-  else if (due) status = "needs-review";
-  else if (evidence.lastOutcome === "needs-repair" || evidence.lastOutcome === "knowledge-gap") status = "weak";
-  else if (masteryLevel === "transferred") status = "mastered";
-  else if (masteryLevel === "applied" || masteryLevel === "recalled") status = "secured";
-  else if (masteryLevel === "recognized") status = "learning";
-  else status = "learning";
+  if (statuses.has("needs-confirmation")) status = "needs-confirmation";
+  else if (statuses.has("weak")) status = "weak";
+  else if (statuses.has("needs-review")) status = "needs-review";
+  else if (statuses.has("learning")) status = "learning";
+  else if (entries.every((entry) => entry.status === "mastered")) status = "mastered";
+  else status = "secured";
+  const masteryLevels = new Set(entries.map((entry) => entry.masteryLevel));
   return {
     id: node.id,
     label: node.label,
     dependsOn: node.dependsOn ?? [],
     status,
     current,
-    concept: match.concept,
-    masteryLevel,
-    needsConfirmation: evidence.needsConfirmation === true,
-    due,
+    concept: entries.length === 1 ? entries[0].concept : null,
+    concepts: entries.map((entry) => entry.concept),
+    masteryLevel: masteryLevels.size === 1 ? entries[0].masteryLevel : "mixed",
+    needsConfirmation: entries.some((entry) => entry.evidence.needsConfirmation === true),
+    due: entries.some((entry) => entry.due),
   };
 }
 
@@ -687,12 +753,18 @@ export async function buildSessionDashboard(baseDirectory, input = {}) {
   const { state } = await loadLearningState(baseDirectory, { sessionId: report.sessionId });
   const now = parseNow(input.now);
   const byRoute = new Map();
+  const addRouteEvidence = (routeNode, concept, evidence) => {
+    if (!routeNode || !evidence) return;
+    const entries = byRoute.get(routeNode) ?? [];
+    entries.push({ concept, evidence });
+    byRoute.set(routeNode, entries);
+  };
   for (const [concept, evidence] of Object.entries(state.evidence ?? {})) {
-    if (evidence?.routeNode) byRoute.set(evidence.routeNode, { concept, evidence });
+    addRouteEvidence(evidence?.routeNode, concept, evidence);
   }
   for (const node of state.routeNodes ?? []) {
     if (!byRoute.has(node.id) && state.evidence?.[node.id]) {
-      byRoute.set(node.id, { concept: node.id, evidence: state.evidence[node.id] });
+      addRouteEvidence(node.id, node.id, state.evidence[node.id]);
     }
   }
 
@@ -813,7 +885,7 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
   const hintLevel = optionalInteger(input.hintLevel, "hintLevel", 0, 3);
   const latencyMs = optionalInteger(input.latencyMs, "latencyMs", 0, 86_400_000);
   const sourceRef = optionalText(input.sourceRef, "sourceRef") ?? assessment.sourceRef;
-  const routeNode = optionalText(input.routeNode, "routeNode");
+  const requestedRouteNode = optionalText(input.routeNode, "routeNode");
   const hintUsed = input.hintUsed === true || (hintLevel ?? 0) > 0;
   const supportLevel = supportLevelFor(input, hintLevel, hintUsed);
   const supported = supportLevel !== "none";
@@ -823,15 +895,30 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
   const gaps = assessment.outcome === "knowledge-gap"
     ? addUnique(previous.gaps ?? [], gap ?? input.currentStep ?? previous.currentStep)
     : previous.gaps ?? [];
-  const evidenceConcept = optionalText(input.evidenceConcept, "evidenceConcept")
+  const rawEvidenceConcept = optionalText(input.evidenceConcept, "evidenceConcept")
     ?? securedConnection
     ?? input.currentStep
     ?? previous.currentStep;
-  const misconceptionConcept = optionalText(input.misconceptionConcept, "misconceptionConcept");
+  const evidenceConcept = rawEvidenceConcept ? findConceptKey(previous, rawEvidenceConcept) : undefined;
+  const conceptEntry = evidenceConcept ? previous.concepts?.[evidenceConcept] : undefined;
+  const routeNode = requestedRouteNode ?? conceptEntry?.routeNode;
+  const rawMisconceptionConcept = optionalText(input.misconceptionConcept, "misconceptionConcept");
+  const misconceptionConcept = rawMisconceptionConcept ? findConceptKey(previous, rawMisconceptionConcept) : undefined;
   const repairConcept = misconceptionConcept ?? evidenceConcept;
+  const concepts = { ...(previous.concepts ?? {}) };
   const evidence = { ...(previous.evidence ?? {}) };
   const now = new Date().toISOString();
   if (evidenceConcept) {
+    const earlierConcept = concepts[evidenceConcept] ?? {};
+    const aliases = new Set(earlierConcept.aliases ?? []);
+    if (rawEvidenceConcept && rawEvidenceConcept !== evidenceConcept) aliases.add(rawEvidenceConcept);
+    concepts[evidenceConcept] = {
+      label: earlierConcept.label ?? rawEvidenceConcept ?? evidenceConcept,
+      aliases: [...aliases],
+      routeNode: routeNode ?? earlierConcept.routeNode,
+      createdAt: earlierConcept.createdAt ?? now,
+      updatedAt: now,
+    };
     const earlier = evidence[evidenceConcept] ?? {};
     const format = assessment.format ?? "choice";
     const dimension = CHECKPOINT_DIMENSIONS[format] ?? "recognition";
@@ -858,6 +945,7 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
       dimensions,
       masteryLevel: deriveMastery(dimensions, transferPassed),
       routeNode: routeNode ?? earlier.routeNode,
+      needsRouteBinding: (previous.routeNodes ?? []).length > 0 && !(routeNode ?? earlier.routeNode),
       lastFormat: format,
       lastOutcome: assessment.outcome,
       lastConfidence: assessment.confidence,
@@ -923,6 +1011,7 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
     gaps,
     misconceptions,
     evidence,
+    concepts,
     lastCheckpoint: {
       outcome: assessment.outcome,
       selected: assessment.selected,
@@ -933,6 +1022,8 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
       errorKind,
       sourceRef,
       routeNode,
+      canonicalConcept: evidenceConcept,
+      needsRouteBinding: (previous.routeNodes ?? []).length > 0 && !(routeNode ?? evidence[evidenceConcept]?.routeNode),
       hintLevel,
       supportLevel,
       supported,
@@ -942,6 +1033,191 @@ export async function recordCheckpointAssessment(baseDirectory, input, assessmen
       assessedAt: now,
     },
   });
+}
+
+function dimensionMap(value) {
+  if (Array.isArray(value)) return Object.fromEntries(value.map((name) => [name, "demonstrated"]));
+  return value && typeof value === "object" ? value : {};
+}
+
+const DIMENSION_RANK = { "needs-work": 1, supported: 2, demonstrated: 3 };
+
+function latestText(left, right) {
+  if (!left) return right;
+  if (!right) return left;
+  return String(left) > String(right) ? left : right;
+}
+
+function mergeEvidenceEntries(left, right) {
+  const entries = [left, right].filter(Boolean);
+  const latest = [...entries]
+    .sort((a, b) => String(b.lastAttemptAt ?? "").localeCompare(String(a.lastAttemptAt ?? "")))[0] ?? {};
+  const dimensions = {};
+  for (const entry of entries) {
+    for (const [name, value] of Object.entries(dimensionMap(entry.dimensions))) {
+      if ((DIMENSION_RANK[value] ?? 0) > (DIMENSION_RANK[dimensions[name]] ?? 0)) dimensions[name] = value;
+    }
+  }
+  const transferPassed = entries.some((entry) => entry.transferPassed === true);
+  const lastSuccessfulRetrieval = entries.reduce((acc, entry) => latestText(acc, entry.lastSuccessfulRetrieval), undefined);
+  const lastAttemptAt = entries.reduce((acc, entry) => latestText(acc, entry.lastAttemptAt), undefined);
+  const errorCounts = {};
+  for (const entry of entries) {
+    for (const [kind, count] of Object.entries(entry.errorCounts ?? {})) {
+      errorCounts[kind] = (errorCounts[kind] ?? 0) + (Number(count) || 0);
+    }
+  }
+  const lastOutcome = latest.lastOutcome;
+  const lastSupported = latest.lastSupported === true;
+  const consecutiveSuccesses = latest.consecutiveSuccesses ?? 0;
+  const base = lastSuccessfulRetrieval ?? lastAttemptAt ?? new Date().toISOString();
+  const days = lastOutcome === "accurate" && !lastSupported ? reviewIntervalDays(consecutiveSuccesses) : 1;
+  return {
+    ...latest,
+    attempts: entries.reduce((sum, entry) => sum + (entry.attempts ?? 0), 0),
+    successes: entries.reduce((sum, entry) => sum + (entry.successes ?? 0), 0),
+    supportedSuccesses: entries.reduce((sum, entry) => sum + (entry.supportedSuccesses ?? 0), 0),
+    consecutiveSuccesses,
+    dimensions,
+    masteryLevel: deriveMastery(dimensions, transferPassed),
+    transferPassed,
+    errorCounts,
+    lastSuccessfulRetrieval,
+    lastAttemptAt,
+    lastOutcome,
+    lastSupported,
+    needsConfirmation: latest.needsConfirmation === true,
+    hintUsed: entries.some((entry) => entry.hintUsed === true),
+    routeNode: left?.routeNode ?? right?.routeNode ?? latest.routeNode,
+    needsRouteBinding: false,
+    reviewAfter: addDays(new Date(base), days).toISOString(),
+  };
+}
+
+function replaceConceptValue(value, sources, target) {
+  return sources.includes(value) ? target : value;
+}
+
+export async function mergeConcepts(baseDirectory, input = {}) {
+  const sessionId = safeSessionId(input.sessionId);
+  const { state } = await loadLearningState(baseDirectory, { sessionId });
+  const targetName = requiredText(input.target, "target");
+  const target = findConceptKey(state, targetName);
+  const now = parseNow(input.now).toISOString();
+  const aliases = textList(input.aliases, "aliases") ?? [];
+  const sources = [];
+  const addSource = (name) => {
+    if (typeof name !== "string" || !name.trim()) return;
+    const key = findConceptKey(state, name);
+    if (key && !sources.includes(key)) sources.push(key);
+  };
+  addSource(targetName);
+  for (const alias of aliases) addSource(alias);
+  if (!sources.includes(target)) sources.unshift(target);
+
+  let merged = state.evidence?.[target] ?? {};
+  const mergedFrom = [];
+  for (const source of sources) {
+    if (source === target) continue;
+    const sourceEvidence = state.evidence?.[source];
+    if (!sourceEvidence) continue;
+    merged = mergeEvidenceEntries(merged, sourceEvidence);
+    mergedFrom.push(source);
+  }
+
+  const nextEvidence = { ...(state.evidence ?? {}) };
+  if (Object.keys(merged).length > 0) nextEvidence[target] = merged;
+  for (const source of sources) {
+    if (source !== target) delete nextEvidence[source];
+  }
+
+  const nextConcepts = { ...(state.concepts ?? {}) };
+  const targetEntry = nextConcepts[target] ?? {};
+  const mergedAliases = new Set([...(targetEntry.aliases ?? []), ...aliases, targetName]);
+  for (const source of sources) {
+    if (source === target) continue;
+    mergedAliases.add(source);
+    const sourceEntry = nextConcepts[source];
+    if (!sourceEntry) continue;
+    for (const alias of sourceEntry.aliases ?? []) mergedAliases.add(alias);
+    delete nextConcepts[source];
+  }
+  mergedAliases.delete(target);
+  const routeNode = optionalText(input.routeNode, "routeNode")
+    ?? targetEntry.routeNode
+    ?? sources.map((source) => nextConcepts[source]?.routeNode ?? state.concepts?.[source]?.routeNode).find(Boolean);
+  nextConcepts[target] = {
+    label: optionalText(input.label, "label") ?? targetEntry.label ?? targetName,
+    aliases: [...mergedAliases],
+    routeNode,
+    createdAt: targetEntry.createdAt ?? now,
+    updatedAt: now,
+  };
+  if (nextEvidence[target]) {
+    nextEvidence[target] = {
+      ...nextEvidence[target],
+      ...(routeNode ? { routeNode } : {}),
+      needsRouteBinding: false,
+    };
+  }
+
+  const sourceNames = new Set([...sources, ...aliases]);
+  for (const source of sources) {
+    for (const alias of state.concepts?.[source]?.aliases ?? []) sourceNames.add(alias);
+  }
+  const replaceStrings = (values) => [...new Set((values ?? []).map((value) => replaceConceptValue(value, [...sourceNames], target)))];
+  const misconceptions = (state.misconceptions ?? []).map((entry) => (
+    sourceNames.has(entry.concept) ? { ...entry, concept: target } : entry
+  ));
+  const routeExtensions = (state.routeExtensions ?? []).map((entry) => (
+    sourceNames.has(entry.concept) ? { ...entry, concept: target } : entry
+  ));
+  const lastCheckpoint = state.lastCheckpoint
+    ? {
+      ...state.lastCheckpoint,
+      canonicalConcept: replaceConceptValue(state.lastCheckpoint.canonicalConcept, [...sourceNames], target),
+      routeNode: routeNode ?? state.lastCheckpoint.routeNode,
+      needsRouteBinding: false,
+    }
+    : state.lastCheckpoint;
+
+  const dueBefore = Object.values(state.evidence ?? {}).filter((entry) => {
+    const review = reviewDateForEvidence(entry, state.updatedAt);
+    return review && review.reviewAt <= new Date(now);
+  }).length;
+  const dueAfter = Object.values(nextEvidence).filter((entry) => {
+    const review = reviewDateForEvidence(entry, now);
+    return review && review.reviewAt <= new Date(now);
+  }).length;
+
+  const summary = {
+    sessionId,
+    target,
+    mergedFrom,
+    aliases: [...mergedAliases],
+    routeNode: routeNode ?? null,
+    evidenceBefore: Object.keys(state.evidence ?? {}).length,
+    evidenceAfter: Object.keys(nextEvidence).length,
+    dueBefore,
+    dueAfter,
+    dryRun: input.dryRun !== false,
+  };
+  if (summary.dryRun) return summary;
+
+  const backupPath = await backupState(baseDirectory, sessionId, state);
+  const saved = await saveLearningState(baseDirectory, {
+    ...state,
+    evidence: nextEvidence,
+    concepts: nextConcepts,
+    secured: replaceStrings(state.secured),
+    gaps: replaceStrings(state.gaps),
+    misconceptions,
+    routeExtensions,
+    lastCheckpoint,
+    replaceEvidence: true,
+    replaceConcepts: true,
+  });
+  return { ...summary, backupPath, revision: saved.revision };
 }
 
 const REVIEW_INTERVALS = [1, 3, 7, 14, 30];

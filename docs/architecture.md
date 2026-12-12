@@ -33,6 +33,8 @@ Learning state schema version 3 keeps the version 2 evidence ledger and adds opt
 
 The cross-project knowledge map is stored separately at `~/.concept-loom/knowledge.json` (or `CONCEPT_LOOM_HOME`) and is a best-effort projection of session evidence, not the source of truth. Long-term goals and milestones live under `.concept-loom/goals/`.
 
+Each session also keeps a `concepts` registry mapping canonical concept keys to labels, aliases, and an optional `routeNode`. Assessments resolve aliases before writing evidence. `loom_merge_concepts` consolidates duplicates, merges dimensions and error counts, recomputes the review date, transfers misconceptions and route bindings, and writes a backup under `.concept-loom/backups/`.
+
 ## Portability
 
 The server implements the small JSON-RPC surface required for MCP initialization, tool discovery, and tool invocation directly on Node's standard library. There is no build step and no SDK version coupling. Each host adapter contains only the conventions that genuinely differ between hosts. DeepSeek Harness discovers the project skill under `.dsh/skills`; the `dsh-workspace-mcp` plugin reads `.dsh/mcp.json` and starts a per-session stdio connection. Because the plugin resolves `cwd` relative to the config file, the generated entry uses `".."` so the bridge's working directory is the learning folder rather than the hidden `.dsh` directory. The installer can instead emit `.dsh/concept-loom.patch.yml` for CLI launches without the plugin.

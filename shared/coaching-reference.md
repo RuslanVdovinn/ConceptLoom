@@ -43,6 +43,10 @@ The knowledge map is shared across workspaces at `~/.concept-loom/knowledge.json
 
 For a goal that spans several sessions, propose ordered milestones, wait for approval, then call `loom_save_goal`. Each focused session must save the matching `goalId` and `milestone`. When the learner says “continue” for such a goal, call `loom_next_milestone` before choosing a topic. A milestone becomes `secured` only when its linked session has independent successful evidence; never mark it secured just because time passed or because the learner saw the material.
 
+### Consolidating duplicate concepts
+
+When two evidence keys describe one concept, call `loom_merge_concepts` with `target` and `aliases`. It resolves aliases to one canonical key, merges attempts and dimensions, recomputes `reviewAfter`, rebinds misconceptions and `routeNode`, and writes a backup. Run it with `dryRun: true` first and inspect `mergedFrom`, `evidenceAfter`, `dueBefore`, and `dueAfter`; only then save with `dryRun: false`. Do not hand-edit state JSON for consolidation. After a merge, pass the canonical key as `evidenceConcept`; aliases continue to resolve.
+
 Keep the route at a teachable granularity: aim for roughly 8–12 stable concepts for one goal, and split a concept only when the learner can pass one part and fail the other independently. One concept must have one canonical `evidenceConcept`; do not create near-duplicate names such as separate entries for every sub-case of the same idea.
 
 ### Build
@@ -293,7 +297,7 @@ The chat is temporary; the workspace is the durable memory.
 
 - Give each subject a stable, short `sessionId`.
 - Immediately after route approval, call `loom_save_learning_state` with `phase=build`, the first teaching action in `nextStep`, and `routeNodes` with stable IDs. Only then begin teaching.
-- For a knowledge checkpoint, call `loom_assess_checkpoint` immediately after the answer and provide `sessionId`, `currentStep`, the exact `nextStep`, and the current `routeNode` id. Assessment and progress persistence happen in the same tool call.
+- For a knowledge checkpoint, call `loom_assess_checkpoint` immediately after the answer and provide `sessionId`, `currentStep`, the exact `nextStep`, and the current `routeNode` id. Assessment and progress persistence happen in the same tool call. The result returns `canonicalConcept` when an alias resolved and `needsRouteBinding: true` when a configured route still needs a node binding.
 - If the learner saw the answer or a solution before the response, pass `supportLevel: "feedback"` or `"solution"` (or `supported: true`). Never report that as independent recall.
 - For every other learner response, call `loom_save_learning_state` before continuing. Also save before any pause or session end.
 - Save the complete route, secured list, gap list, and misconception list when you change them, plus the exact `nextStep`. Omitted lists are preserved; send `[]` to clear one explicitly.

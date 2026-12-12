@@ -57,6 +57,7 @@ Concept Loom
 |---|---|
 | `loom_frame_checkpoint` | Подготовить и перемешать вопрос без показа ответа. |
 | `loom_assess_checkpoint` | Оценить ответ, записать evidence и вернуть компактную рекомендацию. |
+| `loom_merge_concepts` | Свести дубли concept'ов, добавить алиасы, привязать `routeNode` и пересчитать due. |
 | `loom_list_pending_checkpoints` | Показать неоценённые checkpoint-токены. |
 | `loom_start_notebook` | Создать или открыть Markdown-конспект. |
 | `loom_add_note` | Добавить полезное учебное событие. |
@@ -83,6 +84,8 @@ Concept Loom
 `loom_session_dashboard` собирает стартовый и итоговый экран: тема, цель, фаза, текущий узел, сколько дней прошло с последней сессии, таблица `routeNodes` со статусами (`mastered`, `secured`, `needs-review`, `needs-confirmation`, `weak`, `current`, `not-started`), mastery, due и 3 следующих действия. Для точной таблицы сохраняйте `routeNodes` с устойчивыми `id` и передавайте `routeNode` при оценке.
 
 `loom_recall_knowledge` ищет предпосылки в общей карте `~/.concept-loom/knowledge.json`; знания, не проверявшиеся 90 дней, получают `needs-verification`. `CONCEPT_LOOM_HOME` переносит карту, `off` отключает её. `loom_save_goal` и `loom_next_milestone` ведут долгосрочную цель по этапам; этап нельзя пометить `secured` без успешной связанной сессии.
+
+`loom_merge_concepts` сводит дубли: target, aliases, общий evidence, пересчёт `reviewAfter`, перенос misconceptions и `routeNode`. По умолчанию это dry run; запись — только с `dryRun: false`, перед ней создаётся backup.
 
 ## Проверочные вопросы
 

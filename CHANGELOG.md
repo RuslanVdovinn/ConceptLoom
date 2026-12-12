@@ -47,6 +47,9 @@ All notable changes to Concept Loom are documented here.
 - Cross-project knowledge map at `~/.concept-loom/knowledge.json` with `loom_recall_knowledge`, `loom_forget_knowledge`, and `loom_import_knowledge`. Knowledge not verified for 90 days needs re-checking; `CONCEPT_LOOM_HOME=off` disables the map.
 - Long-term goals with ordered milestones: `loom_save_goal`, `loom_next_milestone`, optional `goalId`/`milestone` in session state, and a guard that refuses to secure a milestone without successful linked evidence.
 - Windows MCP JSON templates now escape backslashes, so Claude Code and OpenCode setup produces valid JSON.
+- Concept registry with aliases: assessments resolve aliases to one canonical key, bind `routeNode` on first use, and report `canonicalConcept`/`needsRouteBinding`.
+- `loom_merge_concepts` merges duplicate keys, combines evidence and dimensions, recomputes `reviewAfter`, transfers misconceptions and route bindings, and writes a backup. Dry run by default.
+- `loom_session_dashboard` aggregates multiple concepts on one route node and reports mixed mastery honestly.
 
 ## 1.1.0 — 2026-10-06
 

@@ -72,12 +72,13 @@ The shared method lives in `shared/coaching-reference.md`. Directories under `ad
 
 ### MCP bridge
 
-`src/bridge.mjs` is a local Node.js MCP process. It communicates over standard input/output, opens no network listener, and exposes eighteen tools:
+`src/bridge.mjs` is a local Node.js MCP process. It communicates over standard input/output, opens no network listener, and exposes nineteen tools:
 
 | Tool | Purpose |
 |---|---|
 | `loom_frame_checkpoint` | Validate and shuffle a question without returning its answer. |
 | `loom_assess_checkpoint` | Grade a response, persist evidence, and return a compact recommendation. |
+| `loom_merge_concepts` | Merge duplicate concept keys, add aliases, bind a route node, and recompute due dates. |
 | `loom_list_pending_checkpoints` | List unanswered checkpoint tokens. |
 | `loom_start_notebook` | Create or open a Markdown notebook. |
 | `loom_add_note` | Append a useful learning event. |
@@ -104,6 +105,8 @@ If the learner saw the answer or a solution first, report the next answer with `
 `loom_session_dashboard` builds the start and end screen: topic, goal, phase, current node, days since the last session, a `routeNodes` status table (`mastered`, `secured`, `needs-review`, `needs-confirmation`, `weak`, `current`, `not-started`), mastery, due reviews, and three next actions. Save stable `routeNodes` IDs and pass `routeNode` on assessment for accurate per-node status.
 
 `loom_recall_knowledge` looks up prerequisites in the shared `~/.concept-loom/knowledge.json`; knowledge not verified for 90 days becomes `needs-verification`. `CONCEPT_LOOM_HOME` relocates or disables the map. `loom_save_goal` and `loom_next_milestone` track a long-term goal by milestones; a milestone cannot be secured without a successful linked session.
+
+`loom_merge_concepts` consolidates duplicate keys: target, aliases, merged evidence, recomputed `reviewAfter`, transferred misconceptions and `routeNode`. It is a dry run by default; pass `dryRun: false` to save, and a backup is written first.
 
 ### Checkpoints
 

@@ -11,6 +11,7 @@ import {
   listDueReviews,
   listLearningStates,
   loadLearningState,
+  mergeConcepts,
   recordCheckpointAssessment,
   saveLearningState,
 } from "./progress.mjs";
@@ -80,6 +81,23 @@ const toolCatalog = [
         sourceRef: { type: "string", description: "Optional source location for this concept." },
         includeLearningState: { type: "boolean", default: false, description: "Include the complete learning state in the response; the default returns a compact result." },
         note: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "loom_merge_concepts",
+    description: "Merge duplicate concept keys into one canonical concept, add aliases, bind a routeNode, and recompute the review date. Dry run by default; pass dryRun:false to save. A backup is created.",
+    inputSchema: {
+      type: "object",
+      required: ["sessionId", "target"],
+      properties: {
+        sessionId: { type: "string" },
+        target: { type: "string", description: "Canonical concept key or one of its aliases." },
+        aliases: { type: "array", items: { type: "string" }, description: "Duplicate keys or labels to merge into target." },
+        label: { type: "string" },
+        routeNode: { type: "string", description: "Optional route node to bind the canonical concept to." },
+        dryRun: { type: "boolean", default: true },
+        now: { type: "string" },
       },
     },
   },
@@ -364,6 +382,8 @@ async function invokeTool(name, args) {
         supportLevel: learningState.lastCheckpoint?.supportLevel ?? "none",
         supported: learningState.lastCheckpoint?.supported === true,
         needsConfirmation: evidence?.needsConfirmation === true,
+        canonicalConcept: learningState.lastCheckpoint?.canonicalConcept,
+        needsRouteBinding: learningState.lastCheckpoint?.needsRouteBinding === true,
         knowledgeSync,
       };
       if (learningState.lastCheckpoint?.misconceptionRepair) {
@@ -372,6 +392,7 @@ async function invokeTool(name, args) {
       if (args.includeLearningState === true) result.learningState = learningState;
       return textResult(result);
     }
+    case "loom_merge_concepts": return textResult(await mergeConcepts(workspace, args));
     case "loom_list_pending_checkpoints": return textResult({ pending: listPendingCheckpoints() });
     case "loom_start_notebook": {
       const path = await beginNotebook(workspace, args);

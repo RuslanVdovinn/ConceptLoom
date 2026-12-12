@@ -9,6 +9,7 @@ import {
   buildReviewPlan,
   buildSessionDashboard,
   listDueReviews,
+  mergeConcepts,
   loadLearningState,
   recordCheckpointAssessment,
   saveLearningState,
@@ -578,6 +579,138 @@ test("adds a repair allowance to review estimates for error-prone concepts", asy
   assert.equal(plan.plan.length, 1);
   assert.ok(plan.plan[0].repairAllowance >= 5);
   assert.ok(plan.plan[0].estimatedMinutes > plan.plan[0].baseMinutes);
+});
+
+test("resolves an alias to one canonical concept and binds its route node", async () => {
+  const root = await mkdtemp(join(tmpdir(), "loom-progress-"));
+  await saveLearningState(root, {
+    sessionId: "alias",
+    topic: "Alias",
+    goal: "One concept, many names",
+    phase: "build",
+    nextStep: "Start",
+    concepts: {
+      "pearson-r": {
+        label: "r = 0 does not imply independence",
+        aliases: ["old pearson name"],
+        routeNode: "r7",
+      },
+    },
+  });
+  const card = composeCheckpoint({
+    prompt: "Pick one",
+    choices: [{ key: "a", label: "A" }, { key: "b", label: "B" }],
+    expected: "a",
+    rationale: "A is expected.",
+  });
+  const assessment = assessCheckpoint({ token: card.token, selected: "a" });
+  await recordCheckpointAssessment(root, {
+    sessionId: "alias",
+    evidenceConcept: "old pearson name",
+    routeNode: "r7",
+    nextStep: "Continue",
+  }, assessment);
+
+  const { state } = await loadLearningState(root, { sessionId: "alias" });
+  assert.ok(state.evidence["pearson-r"]);
+  assert.equal(state.evidence["old pearson name"], undefined);
+  assert.equal(state.evidence["pearson-r"].routeNode, "r7");
+  assert.equal(state.concepts["pearson-r"].routeNode, "r7");
+  assert.ok(state.concepts["pearson-r"].aliases.includes("old pearson name"));
+  assert.equal(state.lastCheckpoint.canonicalConcept, "pearson-r");
+  assert.equal(state.lastCheckpoint.needsRouteBinding, false);
+});
+
+test("merges duplicate concepts, recomputes due, and keeps a backup", async () => {
+  const root = await mkdtemp(join(tmpdir(), "loom-progress-"));
+  await saveLearningState(root, {
+    sessionId: "merge",
+    topic: "Merge",
+    goal: "One canonical concept",
+    phase: "build",
+    nextStep: "Start",
+    concepts: {
+      "old pearson name": { label: "Old name", aliases: [] },
+    },
+    secured: ["old pearson name", "other"],
+    misconceptions: [{
+      concept: "old pearson name",
+      wrongModel: "r = 0 means independence",
+      repaired: false,
+    }],
+    evidence: {
+      "old pearson name": {
+        attempts: 3,
+        successes: 0,
+        masteryLevel: "unseen",
+        lastOutcome: "needs-repair",
+        reviewAfter: "2025-12-01T00:00:00.000Z",
+      },
+      "pearson-r": {
+        attempts: 2,
+        successes: 2,
+        consecutiveSuccesses: 2,
+        masteryLevel: "applied",
+        lastOutcome: "accurate",
+        lastAttemptAt: "2026-01-01T00:00:00.000Z",
+        lastSuccessfulRetrieval: "2026-01-01T00:00:00.000Z",
+      },
+    },
+  });
+
+  const dry = await mergeConcepts(root, {
+    sessionId: "merge",
+    target: "pearson-r",
+    aliases: ["old pearson name"],
+    routeNode: "r7",
+    now: "2026-01-01T00:00:00.000Z",
+  });
+  assert.equal(dry.dryRun, true);
+  assert.equal(dry.dueBefore, 1);
+  assert.equal(dry.dueAfter, 0);
+  const unchanged = await loadLearningState(root, { sessionId: "merge" });
+  assert.ok(unchanged.state.evidence["old pearson name"]);
+
+  const merged = await mergeConcepts(root, {
+    sessionId: "merge",
+    target: "pearson-r",
+    aliases: ["old pearson name"],
+    routeNode: "r7",
+    now: "2026-01-01T00:00:00.000Z",
+    dryRun: false,
+  });
+  assert.ok(merged.backupPath);
+  const { state } = await loadLearningState(root, { sessionId: "merge" });
+  assert.equal(state.evidence["old pearson name"], undefined);
+  assert.equal(state.evidence["pearson-r"].attempts, 5);
+  assert.equal(state.evidence["pearson-r"].successes, 2);
+  assert.equal(state.evidence["pearson-r"].routeNode, "r7");
+  assert.equal(state.evidence["pearson-r"].needsRouteBinding, false);
+  assert.deepEqual(state.secured, ["pearson-r", "other"]);
+  assert.equal(state.misconceptions[0].concept, "pearson-r");
+  assert.ok(state.concepts["pearson-r"].aliases.includes("old pearson name"));
+  assert.ok(state.evidence["pearson-r"].reviewAfter > "2026-01-01T00:00:00.000Z");
+  assert.equal(await readFile(merged.backupPath, "utf8").then((text) => JSON.parse(text).sessionId), "merge");
+});
+
+test("aggregates several concepts on one route node", async () => {
+  const root = await mkdtemp(join(tmpdir(), "loom-progress-"));
+  await saveLearningState(root, {
+    sessionId: "aggregate",
+    topic: "Aggregate",
+    goal: "One node, two concepts",
+    phase: "build",
+    nextStep: "Start",
+    routeNodes: [{ id: "r1", label: "First node" }],
+    evidence: {
+      "concept-a": { routeNode: "r1", masteryLevel: "transferred", transferPassed: true },
+      "concept-b": { routeNode: "r1", masteryLevel: "recognized", needsConfirmation: true },
+    },
+  });
+  const dashboard = await buildSessionDashboard(root, { sessionId: "aggregate" });
+  assert.equal(dashboard.route[0].status, "needs-confirmation");
+  assert.equal(dashboard.route[0].masteryLevel, "mixed");
+  assert.deepEqual(dashboard.route[0].concepts, ["concept-a", "concept-b"]);
 });
 
 test("does not draw a fake route table when routeNodes are not configured", async () => {

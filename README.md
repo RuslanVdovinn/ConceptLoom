@@ -31,6 +31,7 @@ It works with topics you explore from scratch and with your own books, courses, 
 - List pending checkpoints and retry after a validation error without losing the token.
 - Reuse what you already know across projects through a shared knowledge map.
 - Plan long-term goals as ordered milestones and resume the right one.
+- Consolidate duplicate concept names with aliases and a dry-run merge that recomputes due dates.
 - Measure recognition, recall, application, and transfer separately.
 - Plan short interleaved reviews with a time budget and adaptive spacing.
 - Warn about weak checkpoint questions before showing them.
